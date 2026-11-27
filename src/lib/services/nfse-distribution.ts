@@ -64,12 +64,26 @@ function getAdnBinary(host: string, path: string, cert: { pfx: Buffer; senha: st
   });
 }
 
-/** Consulta um lote do ADN a partir do último NSU sincronizado (0 = início). */
-async function consultarDfeNfse(ultNSU: bigint, cert: { pfx: Buffer; senha: string }, ambiente: AmbienteFiscal): Promise<AdnLote> {
+/**
+ * Consulta um lote do ADN a partir do último NSU sincronizado (0 = início).
+ *
+ * `cnpjConsulta` é obrigatório desde 03/11/2026: sem ele o ADN responde HTTP 400 com
+ * StatusProcessamento REJEICAO, TipoConsulta "InscricaoCertificado" e a lista de erros VAZIA — a
+ * distribuição para de chegar sem nenhuma mensagem que explique. Com o CNPJ da empresa (mesma raiz
+ * do certificado) a consulta volta a ser por "CnpjBase", como era antes.
+ */
+async function consultarDfeNfse(
+  ultNSU: bigint,
+  cert: { pfx: Buffer; senha: string },
+  ambiente: AmbienteFiscal,
+  cnpjConsulta: string
+): Promise<AdnLote> {
   const nsu = ultNSU.toString().padStart(15, "0");
-  const res = await getAdn(ADN[ambiente], `/contribuintes/DFe/${nsu}`, cert);
+  const query = cnpjConsulta ? `?cnpjConsulta=${cnpjConsulta}` : "";
+  const res = await getAdn(ADN[ambiente], `/contribuintes/DFe/${nsu}${query}`, cert);
   if (res.statusCode < 200 || res.statusCode >= 300) {
-    return { statusCode: res.statusCode, status: res.statusCode === 429 ? "THROTTLING" : "ERRO", docs: [] };
+    if (res.statusCode === 429) return { statusCode: res.statusCode, status: "THROTTLING", docs: [] };
+    return { statusCode: res.statusCode, status: descreverErroAdn(res.statusCode, res.body), docs: [] };
   }
   let j: { StatusProcessamento?: string; LoteDFe?: Array<{ NSU: number; ChaveAcesso?: string; TipoDocumento?: string; ArquivoXml?: string }> };
   try { j = JSON.parse(res.body); } catch { return { statusCode: res.statusCode, status: "ERRO", docs: [] }; }
@@ -80,6 +94,29 @@ async function consultarDfeNfse(ultNSU: bigint, cert: { pfx: Buffer; senha: stri
     xml: it.ArquivoXml ? gunzipSync(Buffer.from(it.ArquivoXml, "base64")).toString("utf8") : ""
   }));
   return { statusCode: res.statusCode, status: j.StatusProcessamento ?? "", docs };
+}
+
+/**
+ * Status de erro legível, com o código HTTP e o motivo que o ADN devolveu.
+ *
+ * Antes o erro virava só "ERRO": a distribuição ficou um mês parada (novembro/2026) e o log do
+ * cron mostrava "ERRO" em todas as execuções, sem dizer por quê. Começa com "ERRO" para quem já
+ * procura por essa palavra continuar achando.
+ */
+function descreverErroAdn(statusCode: number, body: string): string {
+  if (statusCode === 0) return `ERRO conexão: ${body.slice(0, 120)}`;
+  if (statusCode === -1) return "ERRO timeout";
+  try {
+    const j = JSON.parse(body) as {
+      StatusProcessamento?: string;
+      Erros?: Array<{ Codigo?: string; Descricao?: string }>;
+    };
+    const primeiro = j.Erros?.[0];
+    const motivo = primeiro ? `${primeiro.Codigo ?? ""} ${primeiro.Descricao ?? ""}`.trim() : j.StatusProcessamento ?? "";
+    return `ERRO HTTP ${statusCode}${motivo ? ` ${motivo}` : ""}`.slice(0, 200);
+  } catch {
+    return `ERRO HTTP ${statusCode}`;
+  }
 }
 
 /** Extrai os campos de exibição de uma NFS-e (do XML <NFSe>) e o papel do CNPJ informado. */
@@ -136,7 +173,7 @@ export async function syncNfseDistribution(scope: TenantScope, options?: { fromS
   let lotes = 0, novos = 0, prestador = 0, tomador = 0, status = "";
   for (let i = 0; i < MAX_LOTES_POR_EXECUCAO; i++) {
     if (i > 0) await new Promise((r) => setTimeout(r, 1500)); // espaça as chamadas (throttling do ADN)
-    const lote = await consultarDfeNfse(ultNSU, cert, ambiente);
+    const lote = await consultarDfeNfse(ultNSU, cert, ambiente, cnpjEmpresa);
     status = lote.status;
     if (lote.status === "THROTTLING" || !lote.docs.length) break;
     lotes++;
