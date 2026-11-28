@@ -83,6 +83,12 @@ async function consultarDfeNfse(
   const res = await getAdn(ADN[ambiente], `/contribuintes/DFe/${nsu}${query}`, cert);
   if (res.statusCode < 200 || res.statusCode >= 300) {
     if (res.statusCode === 429) return { statusCode: res.statusCode, status: "THROTTLING", docs: [] };
+    // Fim da fila: o ADN responde 404 + E2220 quando não há documento depois do NSU informado.
+    // É o caso NORMAL de toda execução sem nota nova. Tratá-lo como erro fazia o log do cron
+    // mostrar "ERRO" o tempo todo — e foi isso que escondeu por um mês o erro de verdade.
+    if (res.statusCode === 404 && /E2220|NENHUM_DOCUMENTO/i.test(res.body)) {
+      return { statusCode: res.statusCode, status: "NENHUM_DOCUMENTO_LOCALIZADO", docs: [] };
+    }
     return { statusCode: res.statusCode, status: descreverErroAdn(res.statusCode, res.body), docs: [] };
   }
   let j: { StatusProcessamento?: string; LoteDFe?: Array<{ NSU: number; ChaveAcesso?: string; TipoDocumento?: string; ArquivoXml?: string }> };

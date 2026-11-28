@@ -83,6 +83,12 @@ export function NfseDistribuicaoList({ documents, ultimaSync, formasPagamento = 
       const partes: string[] = [];
       if (typeof data.novos === "number") partes.push(`${data.novos} novo(s)`);
       if (data.status === "THROTTLING") partes.push("limite do Ambiente Nacional atingido — o restante vem na próxima sincronização");
+      // Erro do Ambiente Nacional chega com HTTP 200 desta rota (a sincronização "rodou"); sem
+      // olhar o status, a tela dizia "0 novo(s)" e o problema ficava invisível.
+      if (data.status?.startsWith("ERRO")) {
+        setError(`O Ambiente Nacional recusou a consulta: ${data.status.replace(/^ERRO\s*/, "")}`);
+        return;
+      }
       setMessage(partes.length ? partes.join(" · ") : "Sincronização concluída.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível sincronizar as NFS-e.");
