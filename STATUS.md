@@ -226,7 +226,7 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
 
 | Data | Commit | Status | Resumo |
 | --- | --- | --- | --- |
-| 2026-12-07 | A gerar | Concluído | MCP opera o sistema inteiro: ferramentas erp_listar_operacoes/erp_consultar/erp_executar executam as proprias rotas /api/erp/** (249 rotas, ~310 operacoes: entradas, manifestacao, SPED, apuracoes, NF-e/NFC-e/NFS-e/MDF-e, financeiro, OFX, cadastros, configuracoes) com a sessao do usuario dono da chave. Migration aditiva `20261207120000_chave_api_agente_usuario`. Corrige o escopo MCP sem ambiente fiscal (empresa em producao via listas vazias). Guia: docs/MCP.md. |
+| 2026-12-07 | 8c53bfb | Concluído | MCP opera o sistema inteiro: ferramentas erp_listar_operacoes/erp_consultar/erp_executar executam as proprias rotas /api/erp/** (249 rotas, ~310 operacoes: entradas, manifestacao, SPED, apuracoes, NF-e/NFC-e/NFS-e/MDF-e, financeiro, OFX, cadastros, configuracoes) com a sessao do usuario dono da chave. Migration aditiva `20261207120000_chave_api_agente_usuario`. Corrige o escopo MCP sem ambiente fiscal (empresa em producao via listas vazias). Guia: docs/MCP.md. |
 | 2026-11-27 | A gerar | Em andamento | NFS-e recebidas paradas desde 29/10 em TODAS as empresas: desde 03/11/2026 o ADN exige o parametro cnpjConsulta em GET /contribuintes/DFe/{nsu} (sem ele: HTTP 400 REJEICAO, TipoConsulta InscricaoCertificado, Erros vazio). Corrigido enviando o CNPJ da empresa; o erro agora sai com codigo HTTP e motivo no log do cron em vez de so 'ERRO'. |
 | 2026-11-06 | (dados) | Concluido | Correcao FISCAL de dados em producao, Valleteclab out/2026, a pedido do usuario: 31 itens orfaos ganharam produto proprio (memoria fornecedor+codigo reapontada, 0 ainda no CIMENTO) e 35 itens passaram de MATERIAL_SERVICO_ICMS/1126 para MATERIAL_SERVICO_ISS/1128 (credito de ICMS do mes zerado). Rodado com o codigo real (updateFiscalEntryItemLinks com correcaoFiscal), nao SQL manual. Estoque nao alterado (acerto por inventario pendente). Backup antes: /root/backups/correcao-valleteclab-2026-11-06/ na VPS. Auditoria: acao CORRECAO_FISCAL_NOVO_PRODUTO. |
 | 2026-11-06 | A gerar | Em andamento | Correcao FISCAL de entrada ja processada: libera trocar vinculo/finalidade depois do estoque lancado, sem mexer no saldo (o caminho oficial - estornar a entrada - cancelaria contas a pagar ja pagas e conciliadas). Repoe tambem o NCM do produto que foi sobrescrito por vinculo errado, pela classificacao mais frequente dos itens que sobraram. Saldo de estoque fica para acerto por inventario. |
@@ -1352,4 +1352,4 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
   - `scripts/{gerar-catalogo-mcp,test-mcp-erp}.ts`;
   - `package.json` (scripts `mcp:catalogo`, `test:mcp`);
   - `docs/MCP.md`, README, AGENTS, STATUS.
-- Commit/push: A gerar.
+- Commit/push: `8c53bfb` no branch `claude/relaxed-sagan-gi3y9u` (ainda não está em `main`).
