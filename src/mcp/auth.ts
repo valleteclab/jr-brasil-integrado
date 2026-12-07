@@ -11,7 +11,14 @@ function hashKey(key: string): string {
   return createHash("sha256").update(key).digest("hex");
 }
 
-export type AgentApiContext = { scope: TenantScope; role: AgentRole };
+export type AgentApiContext = {
+  scope: TenantScope;
+  role: AgentRole;
+  /** Id da chave (para auditoria das operações feitas via MCP). */
+  chaveId: string;
+  /** Usuário dono da chave; sem ele, só as ferramentas curadas ficam disponíveis. */
+  usuarioId: string | null;
+};
 
 /**
  * Gera uma nova chave de API para uma empresa. Retorna a chave em claro UMA vez
@@ -19,7 +26,7 @@ export type AgentApiContext = { scope: TenantScope; role: AgentRole };
  */
 export async function createAgentApiKey(
   scope: TenantScope,
-  input: { nome: string; role?: AgentRole }
+  input: { nome: string; role?: AgentRole; usuarioId?: string | null }
 ) {
   const key = `${KEY_PREFIX}${randomBytes(24).toString("hex")}`;
   const registro = await prisma.chaveApiAgente.create({
@@ -28,6 +35,7 @@ export async function createAgentApiKey(
       empresaId: scope.empresaId,
       nome: input.nome.trim() || "Chave do agente",
       role: input.role ?? "GESTOR",
+      usuarioId: input.usuarioId ?? null,
       hashChave: hashKey(key),
       chaveFinal: secretLastChars(key, 6)
     }
@@ -49,8 +57,21 @@ export async function resolveTenantFromApiKey(rawKey: string | null | undefined)
     .update({ where: { id: registro.id }, data: { ultimoUsoEm: new Date() } })
     .catch(() => undefined);
 
+  // Ambiente fiscal vigente (HOMOLOGACAO/PRODUCAO): as consultas filtram por ele, como no
+  // chat web, WhatsApp e Telegram. Sem isso, empresa em produção via listas vazias no MCP.
+  const configFiscal = await prisma.configuracaoFiscal.findUnique({
+    where: { empresaId: registro.empresaId },
+    select: { ambiente: true }
+  });
+
   return {
-    scope: { tenantId: registro.tenantId, empresaId: registro.empresaId },
-    role: registro.role as AgentRole
+    scope: {
+      tenantId: registro.tenantId,
+      empresaId: registro.empresaId,
+      ambiente: configFiscal?.ambiente ?? "HOMOLOGACAO"
+    },
+    role: registro.role as AgentRole,
+    chaveId: registro.id,
+    usuarioId: registro.usuarioId
   };
 }

@@ -16,7 +16,16 @@ export async function GET() {
     const chaves = await prisma.chaveApiAgente.findMany({
       where: { tenantId: scope.tenantId, empresaId: scope.empresaId },
       orderBy: { criadoEm: "desc" },
-      select: { id: true, nome: true, role: true, chaveFinal: true, ativo: true, ultimoUsoEm: true, criadoEm: true }
+      select: {
+        id: true,
+        nome: true,
+        role: true,
+        chaveFinal: true,
+        ativo: true,
+        ultimoUsoEm: true,
+        criadoEm: true,
+        usuario: { select: { nome: true } }
+      }
     });
     return NextResponse.json({ chaves });
   } catch (error) {
@@ -29,11 +38,16 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     // Emite credencial de API do agente/MCP (segredo) — restrito a admin.
-    await requireAdmin();
+    const session = await requireAdmin();
     const scope = await getDevelopmentTenantScope();
     const body = (await request.json()) as { nome?: string; role?: string };
     const role: AgentRole = ROLES.includes(body.role as AgentRole) ? (body.role as AgentRole) : "GESTOR";
-    const result = await createAgentApiKey(scope, { nome: body.nome ?? "Chave do agente", role });
+    const result = await createAgentApiKey(scope, {
+      nome: body.nome ?? "Chave do agente",
+      role,
+      // A chave opera o ERP com as permissões de quem a criou (ferramentas erp_* do MCP).
+      usuarioId: session.usuarioId
+    });
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao criar chave.";

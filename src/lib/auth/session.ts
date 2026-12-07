@@ -5,6 +5,7 @@ import type { TenantScope } from "@/lib/auth/dev-session";
 import type { ModuloKey } from "@/lib/auth/modules";
 import { TODOS_MODULOS, isAdminPerfil } from "@/lib/auth/modules";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
+import { getAgentSession } from "@/lib/auth/agent-context";
 
 export { SESSION_COOKIE };
 const SESSION_DAYS = 7;
@@ -73,6 +74,11 @@ export async function destroySession(): Promise<void> {
  * Retorna null quando não há sessão válida.
  */
 export async function getSession(): Promise<SessionUser | null> {
+  // Execução via MCP (chave de API vinculada a um usuário): a sessão já foi resolvida e
+  // validada por resolveSessionForUser no início da chamada.
+  const agente = getAgentSession();
+  if (agente) return agente;
+
   const token = cookies().get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
@@ -99,16 +105,30 @@ export async function getSession(): Promise<SessionUser | null> {
     };
   }
 
-  const sessaoTenantId = sessao.tenantId;
-  const sessaoEmpresaId = sessao.empresaId;
+  return buildTenantSession(
+    { id: sessao.usuarioId, nome: sessao.usuario.nome, email: sessao.usuario.email, plataformaAdmin },
+    sessao.tenantId,
+    sessao.empresaId
+  );
+}
 
+/**
+ * Sessão de um usuário numa empresa: aplica o bloqueio do cliente (tenant inativo /
+ * empresa não ATIVA, exceto para o dono da plataforma), exige vínculo ativo e carrega
+ * perfil + módulos. Compartilhado pelo login por cookie e pelo MCP.
+ */
+async function buildTenantSession(
+  usuario: { id: string; nome: string; email: string; plataformaAdmin: boolean },
+  tenantId: string,
+  empresaId: string
+): Promise<SessionUser | null> {
   // Enforcement de bloqueio do cliente (dono do SaaS): se o tenant estiver inativo
   // ou a empresa não estiver ATIVA, a sessão é negada. O dono da plataforma passa,
   // para nunca se trancar para fora ao bloquear o próprio tenant.
-  if (!plataformaAdmin) {
+  if (!usuario.plataformaAdmin) {
     const [tenant, empresa] = await Promise.all([
-      prisma.tenant.findUnique({ where: { id: sessaoTenantId }, select: { ativo: true } }),
-      prisma.empresa.findUnique({ where: { id: sessaoEmpresaId }, select: { status: true } })
+      prisma.tenant.findUnique({ where: { id: tenantId }, select: { ativo: true } }),
+      prisma.empresa.findUnique({ where: { id: empresaId }, select: { status: true } })
     ]);
     if (!tenant?.ativo) return null;
     if (!empresa || empresa.status !== "ATIVA") return null;
@@ -116,12 +136,7 @@ export async function getSession(): Promise<SessionUser | null> {
 
   // Vínculo ativo do usuário nesta empresa (define o perfil/permissões).
   const vinculo = await prisma.usuarioVinculo.findFirst({
-    where: {
-      usuarioId: sessao.usuarioId,
-      tenantId: sessaoTenantId,
-      empresaId: sessaoEmpresaId,
-      ativo: true
-    },
+    where: { usuarioId: usuario.id, tenantId, empresaId, ativo: true },
     include: { perfil: { include: { permissoes: true } } }
   });
   if (!vinculo) return null;
@@ -136,14 +151,32 @@ export async function getSession(): Promise<SessionUser | null> {
         .map((p) => p.modulo as ModuloKey));
 
   return {
-    usuarioId: sessao.usuarioId,
-    nome: sessao.usuario.nome,
-    email: sessao.usuario.email,
-    scope: { tenantId: sessaoTenantId, empresaId: sessaoEmpresaId },
+    usuarioId: usuario.id,
+    nome: usuario.nome,
+    email: usuario.email,
+    scope: { tenantId, empresaId },
     perfilNome: vinculo.perfil.nome,
     modulos,
-    plataformaAdmin
+    plataformaAdmin: usuario.plataformaAdmin
   };
+}
+
+/**
+ * Sessão usada pelo MCP: a do usuário dono da chave de API, na empresa da chave, com as
+ * MESMAS validações do login (usuário ATIVO, cliente não bloqueado, vínculo ativo). Nunca
+ * carrega o acesso de dono da plataforma (`plataformaAdmin: false`), nem para o próprio
+ * dono: o MCP opera o ERP da empresa, não o painel /admin. Null se o acesso não vale mais.
+ */
+export async function resolveSessionForUser(
+  usuarioId: string,
+  scope: { tenantId: string; empresaId: string }
+): Promise<SessionUser | null> {
+  const usuario = await prisma.usuario.findUnique({
+    where: { id: usuarioId },
+    select: { id: true, nome: true, email: true, status: true }
+  });
+  if (!usuario || usuario.status !== "ATIVO") return null;
+  return buildTenantSession({ ...usuario, plataformaAdmin: false }, scope.tenantId, scope.empresaId);
 }
 
 /** Escopo (tenant/empresa) do usuário autenticado. Lança se não houver sessão/cliente. */

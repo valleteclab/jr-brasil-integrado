@@ -125,6 +125,8 @@ Evitar registrar hashes inexistentes.
 - Registrar auditoria para ações sensíveis.
 - Registrar impacto no `STATUS.md`.
 
+- Ao criar ou alterar rota em `src/app/api/erp/**`, rodar `npm run mcp:catalogo` e commitar `src/mcp/erp-catalog.generated.ts` (o MCP só alcança rotas do catálogo; `npm run test:mcp` acusa catálogo desatualizado). Comentar o handler: o comentário vira a descrição lida pela IA. Ver `docs/MCP.md`.
+
 ## 11. Checklist para banco de dados
 
 - Alterações no schema devem ser intencionais.

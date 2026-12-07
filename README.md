@@ -52,6 +52,13 @@ npm run prisma:generate
 npm run dev
 ```
 
+## MCP — operar o ERP por IA
+
+Claude e outros clientes MCP operam o sistema inteiro: entradas, SPED, NF-e/NFC-e/NFS-e,
+financeiro, cadastros e configurações. Endpoint: `/api/mcp/http`, com uma chave de Gestor
+gerada em Configurações → IA. Como conectar, segurança e manutenção do catálogo:
+`docs/MCP.md`.
+
 ## WhatsApp comercial próprio
 
 O painel `/admin/agente-comercial` pode conectar um número exclusivo pela Evolution API

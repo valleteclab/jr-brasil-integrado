@@ -226,6 +226,7 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
 
 | Data | Commit | Status | Resumo |
 | --- | --- | --- | --- |
+| 2026-12-07 | A gerar | Concluído | MCP opera o sistema inteiro: ferramentas erp_listar_operacoes/erp_consultar/erp_executar executam as proprias rotas /api/erp/** (249 rotas, ~310 operacoes: entradas, manifestacao, SPED, apuracoes, NF-e/NFC-e/NFS-e/MDF-e, financeiro, OFX, cadastros, configuracoes) com a sessao do usuario dono da chave. Migration aditiva `20261207120000_chave_api_agente_usuario`. Corrige o escopo MCP sem ambiente fiscal (empresa em producao via listas vazias). Guia: docs/MCP.md. |
 | 2026-11-27 | A gerar | Em andamento | NFS-e recebidas paradas desde 29/10 em TODAS as empresas: desde 03/11/2026 o ADN exige o parametro cnpjConsulta em GET /contribuintes/DFe/{nsu} (sem ele: HTTP 400 REJEICAO, TipoConsulta InscricaoCertificado, Erros vazio). Corrigido enviando o CNPJ da empresa; o erro agora sai com codigo HTTP e motivo no log do cron em vez de so 'ERRO'. |
 | 2026-11-06 | (dados) | Concluido | Correcao FISCAL de dados em producao, Valleteclab out/2026, a pedido do usuario: 31 itens orfaos ganharam produto proprio (memoria fornecedor+codigo reapontada, 0 ainda no CIMENTO) e 35 itens passaram de MATERIAL_SERVICO_ICMS/1126 para MATERIAL_SERVICO_ISS/1128 (credito de ICMS do mes zerado). Rodado com o codigo real (updateFiscalEntryItemLinks com correcaoFiscal), nao SQL manual. Estoque nao alterado (acerto por inventario pendente). Backup antes: /root/backups/correcao-valleteclab-2026-11-06/ na VPS. Auditoria: acao CORRECAO_FISCAL_NOVO_PRODUTO. |
 | 2026-11-06 | A gerar | Em andamento | Correcao FISCAL de entrada ja processada: libera trocar vinculo/finalidade depois do estoque lancado, sem mexer no saldo (o caminho oficial - estornar a entrada - cancelaria contas a pagar ja pagas e conciliadas). Repoe tambem o NCM do produto que foi sobrescrito por vinculo errado, pela classificacao mais frequente dos itens que sobraram. Saldo de estoque fica para acerto por inventario. |
@@ -1306,4 +1307,49 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
 - Validação: `npx tsc --noEmit` sem erros; `npx next lint` sem avisos; `npx next build` compilado (o `kill EPERM` final é o encerramento do worker no Windows, posterior ao build).
 - Sem dependências novas, sem mudança de schema, sem migration.
 - Arquivos: `src/domains/finance/application/finance-use-cases.ts`, `src/app/api/erp/financeiro/contas-pagar/route.ts`, `src/components/erp/FinanceManager.tsx`, STATUS.
+- Commit/push: A gerar.
+
+## 2026-12-07 — MCP opera o sistema inteiro
+
+- **Pedido**: tudo o que é possível fazer no sistema deve ser possível fazer via MCP.
+- **Como**: em vez de ~300 ferramentas escritas à mão, o MCP ganhou três ferramentas genéricas que executam, em processo, as **mesmas rotas `/api/erp/**`** das telas:
+  - `erp_listar_operacoes`: catálogo com busca;
+  - `erp_consultar`: GET;
+  - `erp_executar`: escrita, com `confirmar=true` obrigatório.
+- **Sessão do agente**: a sessão é a do **usuário que criou a chave**. Fica num `AsyncLocalStorage` (`src/lib/auth/agent-context.ts`) que `getSession()` consulta antes do cookie. Valem as mesmas regras da tela: módulo, perfil admin, plano da conta, isolamento tenant/empresa e validações. Nenhuma regra de negócio foi duplicada.
+- **Catálogo gerado** (`npm run mcp:catalogo`, `scripts/gerar-catalogo-mcp.ts`): usa o compilador do TypeScript e extrai de cada handler:
+  - descrição (comentário);
+  - `requireModulo` / `requireAdmin`;
+  - query (`searchParams.get`);
+  - campos do corpo, pelo tipo real do caso de uso;
+  - campos multipart;
+  - funções de domínio chamadas.
+
+  Resultado: 249 rotas e 312 operações. 155 operações ainda não têm comentário no handler (a IA usa a rota e as funções chamadas). Comentar os handlers melhora a descrição.
+- **Fora do MCP**:
+  - `assistente` (o chat de IA);
+  - `realtime` (SSE);
+  - `qz` (impressora);
+  - `configuracoes/agente` (uma chave não cria chave nem autoriza telefone).
+- **Schema**: `ChaveApiAgente.usuarioId` (nullable). Migration aditiva `20261207120000_chave_api_agente_usuario`, aplicada no start pelo entrypoint. Chaves antigas, sem usuário, continuam só com as ferramentas curadas; o usuário gera uma chave nova de Gestor. Chave de Vendedor também fica só com as curadas.
+- **Auditoria**: cada escrita via MCP grava `Auditoria` com entidade `MCP`, ação `MCP_<MÉTODO>`, rota e status (sem o corpo, que pode ter certificado).
+- **Correção de defeito antigo**: a chave MCP montava o escopo **sem o ambiente fiscal**, e as consultas filtram por ele. Uma empresa em PRODUÇÃO via listas vazias nas ferramentas curadas. Agora o ambiente é carregado como no chat web, no WhatsApp e no Telegram.
+- **Protocolo**: negocia `2025-06-18`/`2025-03-26`/`2024-11-05`, envia `instructions` e `annotations` (somente leitura × destrutiva).
+- **Validação** (local, Postgres 16 com seed):
+  - `npm run test:mcp` passou. Cobre catálogo em dia, roteamento, GET, POST com confirmação e auditoria, rota com `[id]`, chave sem usuário, chave de vendedor, 403 por módulo e usuário inativo.
+  - Teste HTTP no build de produção (`next start`) passou: listar, consultar configuração fiscal, baixar CSV, cadastrar fornecedor e **upload multipart de OFX**.
+  - `npx tsc --noEmit` sem erros; `npm run lint` só com os 2 avisos antigos; `npm run build` ok.
+- **Não testado**: emissão/cancelamento reais na SEFAZ e na Prefeitura via MCP (dependem de certificado e credenciais). O caminho é o mesmo das telas.
+- **Pendente**:
+  - OAuth no endpoint MCP, para conectar direto no claude.ai e no ChatGPT, que não aceitam chave em cabeçalho;
+  - comentar os handlers sem descrição.
+- **Arquivos**:
+  - `src/mcp/{server,erp-ops,erp-catalog-types,erp-catalog.generated,auth}.ts`;
+  - `src/lib/auth/{agent-context,session}.ts`;
+  - `src/app/api/erp/configuracoes/agente/chaves/route.ts`;
+  - `src/components/erp/AgentApiKeys.tsx`;
+  - `prisma/schema.prisma` + migration;
+  - `scripts/{gerar-catalogo-mcp,test-mcp-erp}.ts`;
+  - `package.json` (scripts `mcp:catalogo`, `test:mcp`);
+  - `docs/MCP.md`, README, AGENTS, STATUS.
 - Commit/push: A gerar.

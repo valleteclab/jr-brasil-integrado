@@ -10,6 +10,7 @@ type Chave = {
   ativo: boolean;
   ultimoUsoEm: string | null;
   criadoEm: string;
+  usuario: { nome: string } | null;
 };
 
 /**
@@ -79,10 +80,12 @@ export function AgentApiKeys() {
       <div className="erp-card-head"><h3>Chaves de API do Agente (MCP)</h3></div>
       <div className="erp-card-body">
         <p style={{ fontSize: 12.5, color: "var(--erp-mute)", margin: "0 0 12px" }}>
-          Crie uma chave para conectar agentes externos (Claude Desktop, outros clientes MCP) às
-          ferramentas do ERP desta empresa. A chave respeita o <b>papel</b> escolhido (gestor =
-          consultas/insights; vendedor = também monta rascunhos de orçamento/pré-venda). A chave em
-          claro aparece <b>apenas uma vez</b> — copie e guarde.
+          Crie uma chave para conectar agentes externos (Claude, outros clientes MCP) ao ERP desta
+          empresa. Uma chave de <b>gestor</b> opera <b>todo o sistema</b> (emissão, entradas, SPED,
+          financeiro, cadastros…) com as <b>mesmas permissões do seu usuário</b>; cada ação de escrita
+          pede confirmação e fica na auditoria. Uma chave de <b>vendedor</b> só consulta e monta
+          rascunhos de orçamento/pré-venda. A chave em claro aparece <b>apenas uma vez</b> — copie e
+          guarde. Chaves antigas, sem usuário, não operam o sistema completo: gere uma nova.
         </p>
         {error && <div className="alert danger" style={{ marginBottom: 10 }}><span>{error}</span></div>}
         {novaChave && (
@@ -97,7 +100,7 @@ export function AgentApiKeys() {
           </label>
           <label>Papel
             <select value={role} onChange={(e) => setRole(e.target.value as "GESTOR" | "VENDEDOR")}>
-              <option value="GESTOR">Gestor (consultas/insights)</option>
+              <option value="GESTOR">Gestor (sistema completo)</option>
               <option value="VENDEDOR">Vendedor (rascunhos)</option>
             </select>
           </label>
@@ -109,12 +112,13 @@ export function AgentApiKeys() {
         {chaves.length > 0 && (
           <div className="erp-table-wrap solo" style={{ marginTop: 12, border: 0, borderRadius: 0 }}>
             <table className="erp-table">
-              <thead><tr><th>Nome</th><th>Papel</th><th>Final</th><th>Status</th><th>Último uso</th><th className="actions" /></tr></thead>
+              <thead><tr><th>Nome</th><th>Papel</th><th>Usuário</th><th>Final</th><th>Status</th><th>Último uso</th><th className="actions" /></tr></thead>
               <tbody>
                 {chaves.map((c) => (
                   <tr key={c.id} className={c.ativo ? "" : "row-muted"}>
                     <td>{c.nome}</td>
                     <td>{c.role}</td>
+                    <td>{c.usuario?.nome ?? "— (só ferramentas básicas)"}</td>
                     <td className="mono">…{c.chaveFinal}</td>
                     <td><span className={`pill ${c.ativo ? "success" : "mute"}`}><span className="dot" />{c.ativo ? "Ativa" : "Revogada"}</span></td>
                     <td>{c.ultimoUsoEm ? new Date(c.ultimoUsoEm).toLocaleString("pt-BR") : "—"}</td>
@@ -130,8 +134,8 @@ export function AgentApiKeys() {
 
         <p style={{ fontSize: 11.5, color: "var(--erp-mute)", margin: "12px 0 0" }}>
           Endpoint MCP (HTTP): <span className="mono">POST /api/mcp/http</span> com header
-          <span className="mono"> Authorization: Bearer &lt;chave&gt;</span>. Para Claude Desktop (stdio):
-          <span className="mono"> npm run mcp:stdio</span> com <span className="mono">JRB_AGENT_API_KEY</span>.
+          <span className="mono"> Authorization: Bearer &lt;chave&gt;</span>. Passo a passo em
+          <span className="mono"> docs/MCP.md</span>.
         </p>
       </div>
     </div>
