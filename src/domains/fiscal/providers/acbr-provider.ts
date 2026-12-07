@@ -15,6 +15,7 @@ import type { ItemTaxResult } from "@/domains/fiscal/types";
 import { normalizeDocumento } from "@/lib/fiscal/documento";
 import { normalizeDfeKey } from "./sefaz/chave";
 import { cTribNacFromCodigo } from "@/domains/fiscal/codigo-tributacao-nacional";
+import { dividirDescricaoProduto } from "./descricao-produto";
 
 /**
  * Provedor fiscal ACBr API (https://dev.acbr.api.br) para NF-e, NFC-e e NFS-e.
@@ -724,11 +725,14 @@ export class AcbrFiscalProvider implements FiscalProvider {
       if (pis.PISNT === undefined) sum.vPIS += taxes?.valorPis ?? 0;
       if (cofins.COFINSNT === undefined) sum.vCOFINS += taxes?.valorCofins ?? 0;
 
+      // xProd tem no máximo 120 caracteres (rejeição 215 acima disso); o texto completo segue em
+      // infAdProd, que o DANFE imprime abaixo do item.
+      const descricao = dividirDescricaoProduto(item.descricao || item.codigo?.trim() || String(numeroItem));
       return {
         nItem: numeroItem,
         prod: {
           // cProd é obrigatório na SEFAZ; itens avulsos podem vir sem código — usa o nº do item.
-          cProd: item.codigo?.trim() || String(numeroItem), cEAN: "SEM GTIN", xProd: item.descricao,
+          cProd: item.codigo?.trim() || String(numeroItem), cEAN: "SEM GTIN", xProd: descricao.xProd,
           NCM: item.ncm ?? "00000000", CFOP: item.cfop ?? (isNfce ? "5102" : "5102"),
           uCom: item.unidade, qCom: item.quantidade, vUnCom: item.valorUnitario, vProd: item.valorTotal,
           // Frete rateado por item: ICMSTot.vFrete deve = soma dos vFrete dos itens (rejeicao 610).
@@ -736,7 +740,8 @@ export class AcbrFiscalProvider implements FiscalProvider {
           cEANTrib: "SEM GTIN", uTrib: item.unidade, qTrib: item.quantidade, vUnTrib: item.valorUnitario,
           vDesc: item.desconto || undefined, indTot: 1
         },
-        imposto: { ICMS: icms, PIS: pis, COFINS: cofins }
+        imposto: { ICMS: icms, PIS: pis, COFINS: cofins },
+        ...(descricao.infAdProd ? { infAdProd: descricao.infAdProd } : {})
       };
     });
 

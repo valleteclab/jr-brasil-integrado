@@ -35,7 +35,7 @@ const input: EmitInput = {
       endereco: { logradouro: "Av Sete de Setembro", numero: "200", complemento: null, bairro: "Centro", cep: "40010000", cidade: "Salvador", uf: "BA", codigoMunicipioIbge: "2927408" } },
     formaPagamento: "Dinheiro", condicaoPagamento: null, pagamentos: null,
     informacoesComplementares: null, valorFrete: 0, modalidadeFrete: 9, valorSeguro: 0, valorDesconto: 0, outrasDespesas: 0,
-    itens: [{ produtoId: null, codigo: "P1", descricao: "Produto de Teste", ncm: "61091000", cest: null, cfop: "5102",
+    itens: [{ produtoId: null, codigo: "P1", descricao: process.env.DESCRICAO ?? "Produto de Teste", ncm: "61091000", cest: null, cfop: "5102",
       unidade: "UN", quantidade: 2, valorUnitario: 125, valorTotal: 250, desconto: 0, origem: "0",
       regraTributariaId: null, servico: false, itemListaServico: null }]
   },
