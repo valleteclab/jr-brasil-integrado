@@ -372,6 +372,9 @@ model Tenant {
   gastosHabilitado         Boolean                  @default(true) // /erp/gastos (gastos por cupom)
   cosmosHabilitado         Boolean                  @default(true) // /erp/configuracoes/cosmos (catálogo Cosmos)
   whatsappHabilitado       Boolean                  @default(true) // /erp/configuracoes/whatsapp
+  // Agente operador (rotinas automáticas, ex.: entrada de NF-e). OPT-IN: desligado até o dono do
+  // SaaS liberar para o cliente; depois o admin do cliente ainda liga o agente no painel.
+  agenteOperadorHabilitado Boolean                  @default(false) // /erp/agente-operador
   empresas                 Empresa[]
   vinculos                 UsuarioVinculo[]
   perfis                   Perfil[]

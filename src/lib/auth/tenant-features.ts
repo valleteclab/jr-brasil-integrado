@@ -25,7 +25,8 @@ const FLAGS_SELECT = {
   fiscalHabilitado: true,
   gastosHabilitado: true,
   cosmosHabilitado: true,
-  whatsappHabilitado: true
+  whatsappHabilitado: true,
+  agenteOperadorHabilitado: true
 } as const;
 
 /**

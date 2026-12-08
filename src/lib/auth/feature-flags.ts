@@ -20,7 +20,8 @@ export const TENANT_FEATURE_FLAGS = [
   "fiscalHabilitado",
   "gastosHabilitado",
   "cosmosHabilitado",
-  "whatsappHabilitado"
+  "whatsappHabilitado",
+  "agenteOperadorHabilitado"
 ] as const;
 
 export type TenantFeatureKey = (typeof TENANT_FEATURE_FLAGS)[number];
@@ -38,6 +39,7 @@ export const HREF_FLAG: Record<string, TenantFeatureKey> = {
   "/erp/configuracoes/ia": "iaHabilitada",
   "/erp/assistente": "iaHabilitada",
   "/erp/configuracoes/whatsapp": "whatsappHabilitado",
+  "/erp/agente-operador": "agenteOperadorHabilitado",
   // Dobra os dois gates que já existiam (antes tratados por flags soltas no ErpShell).
   "/erp/sped-fiscal": "spedFiscalHabilitado",
   "/erp/expedicao": "expedicaoHabilitada"
@@ -95,7 +97,8 @@ export const PRESET_FLAGS_EMISSOR: TenantFeatures = {
   fiscalHabilitado: true,
   gastosHabilitado: false,
   cosmosHabilitado: false,
-  whatsappHabilitado: false
+  whatsappHabilitado: false,
+  agenteOperadorHabilitado: false
 };
 
 /** Preset do plano CHAT: Emissor + IA (assistente nos canais) + WhatsApp + gastos por foto. */
@@ -106,12 +109,13 @@ export const PRESET_FLAGS_CHAT: TenantFeatures = {
   gastosHabilitado: true
 };
 
-/** Preset do plano COMPLETO (padrões de novo cliente: módulos de série ligados; loja/SPED/expedição opt-in). */
+/** Preset do plano COMPLETO (padrões de novo cliente: módulos de série ligados; loja/SPED/expedição/agente operador opt-in). */
 export const PRESET_FLAGS_COMPLETO: TenantFeatures = {
   ...allFeaturesEnabled(),
   lojaHabilitada: false,
   spedFiscalHabilitado: false,
-  expedicaoHabilitada: false
+  expedicaoHabilitada: false,
+  agenteOperadorHabilitado: false
 };
 
 /**

@@ -226,6 +226,7 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
 
 | Data | Commit | Status | Resumo |
 | --- | --- | --- | --- |
+| 2026-12-08 | A gerar | Em andamento | Agente operador vira modulo liberado por cliente pelo dono do SaaS: flag `Tenant.agenteOperadorHabilitado` (opt-in, desligada por padrao; toggle em /admin -> cliente -> Financeiro & Fiscal). Sem a flag: menu some, pagina bloqueada, rotas 403, ciclo e cron nao rodam (leitura fail-closed). Migration aditiva `20261209130000_agente_operador_modulo`. |
 | 2026-12-08 | 6e92c52 | Concluído | Agente operador (1a rotina: entrada de notas): importa sozinho as NF-e recebidas na distribuicao (XML completo ja salvo, so as destinadas a empresa) e lanca as de alta confianca (estoque + contas a pagar pelas duplicatas); o resto vira pendencia com o motivo. Painel em ERP -> Agente operador (ligar, teto por nota, data inicial, WhatsApp, rodar agora, desfazer = estorno), aviso no sino e resumo por WhatsApp. Cron `/api/cron/agente-operador` (CRON_SECRET). Migration aditiva `20261209120000_agente_operador`. Entrada fiscal (commit 9845f7b) usa o deposito padrao da empresa (antes fixo "Galpao LEM-1"/BA) e o estorno volta ao deposito em que lancou; perfil fiscal so aceita NCM da mesma posicao. |
 | 2026-12-08 | 4e43a2c | Concluído | OAuth 2.1 no MCP (descoberta RFC 9728/8414, registro dinamico RFC 7591, PKCE S256, refresh rotativo, revogacao, consentimento sobre o login do ERP, desconectar em Configuracoes -> IA) para conectar claude.ai e ChatGPT sem chave. Migration aditiva `20261208120000_oauth_mcp`. Comentarios nos 155 handlers do ERP sem descricao (commit e24f9a4, so comentarios). |
 | 2026-12-07 | 8c53bfb | Concluído | MCP opera o sistema inteiro: ferramentas erp_listar_operacoes/erp_consultar/erp_executar executam as proprias rotas /api/erp/** (249 rotas, ~310 operacoes: entradas, manifestacao, SPED, apuracoes, NF-e/NFC-e/NFS-e/MDF-e, financeiro, OFX, cadastros, configuracoes) com a sessao do usuario dono da chave. Migration aditiva `20261207120000_chave_api_agente_usuario`. Corrige o escopo MCP sem ambiente fiscal (empresa em producao via listas vazias). Guia: docs/MCP.md. |
@@ -1466,10 +1467,16 @@ Pedido do usuário: um agente dentro do sistema que faça sozinho as operações
   - `npm run test:agente-operador` passou: 13 casos de regra; com banco, três NF-e na distribuição (lança, pendência, destinatário errado), ciclo repetido sem duplicar, desfazer (estoque volta), pendência fechada ao excluir a nota, não reimporta, isolamento por tenant. Cria e remove os próprios dados;
   - `npm run test:mcp` passou; tsc ok; lint (2 avisos antigos); build ok;
   - HTTP no build de produção: painel 200, GET/PUT/executar/ações, 401 sem sessão e sem segredo do cron, validação do telefone.
+- **Módulo por cliente** (pedido do usuário depois do primeiro commit): o agente é liberado pelo dono do SaaS em `/admin` → cliente → "Agente operador" (flag `Tenant.agenteOperadorHabilitado`, opt-in, desligada por padrão; migration aditiva `20261209130000_agente_operador_modulo`). Sem a flag:
+  - o item some do menu (`HREF_FLAG`) e a página mostra "Agente operador indisponível";
+  - as rotas `/api/erp/agente-operador/**` respondem 403;
+  - `executarCicloEmpresa` e o cron não rodam para o cliente, mesmo com o agente ligado no painel (a configuração fica guardada).
+  A leitura dessa flag é fail-closed (diferente das outras flags, que são fail-open), porque o agente age sozinho. Como SPED e loja, a troca de plano aplica o preset e desliga a flag.
 - **Para ativar em produção**:
-  1. deploy (migration aditiva roda no start);
+  1. deploy (migrations aditivas rodam no start);
   2. no crontab da VPS, chamar `/api/cron/agente-operador` logo depois do `/api/cron/distribuicao` (ex.: a cada hora, 10 minutos depois), com o mesmo `CRON_SECRET`;
-  3. admin liga em ERP → Agente operador.
+  3. dono do SaaS libera o módulo para o cliente em `/admin`;
+  4. admin do cliente liga em ERP → Agente operador.
 - **Não testado**: envio real do WhatsApp e notas reais da SEFAZ (depende de produção).
 - **Próximas rotinas sugeridas** (não feitas): conciliar contas a pagar com o extrato OFX ("vincular nota com pagamento"), gerar o SPED do mês e avisar, sugerir vínculo por IA nas pendências.
 - **Arquivos**: `src/domains/agente-operador/*`, `src/app/api/erp/agente-operador/**`, `src/app/api/cron/agente-operador/route.ts`, `src/app/erp/agente-operador/page.tsx`, `src/components/erp/AgenteOperadorPainel.tsx`, `src/components/erp/ErpShell.tsx`, `src/lib/services/nfe-distribution.ts`, `src/domains/products/application/{fiscal-entry-use-cases,estoque-ajuste,reclassificar-finalidade-use-cases}.ts`, `scripts/test-agente-operador.ts`, `prisma/schema.prisma`, migration.

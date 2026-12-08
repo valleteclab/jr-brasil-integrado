@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireAdmin, requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
+import { ModuloBloqueadoError } from "@/lib/auth/tenant-features";
 import {
   AgenteOperadorError,
+  assertAgenteOperadorLiberado,
   listarAtividadesAgenteOperador,
   obterConfigAgenteOperador,
   salvarConfigAgenteOperador
@@ -17,6 +19,7 @@ export async function GET(request: Request) {
   try {
     await requireModulo("entradas-fiscais");
     const scope = await getDevelopmentTenantScope();
+    await assertAgenteOperadorLiberado(scope);
     const url = new URL(request.url);
     const [config, atividades] = await Promise.all([
       obterConfigAgenteOperador(scope),
@@ -29,7 +32,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ config, ...atividades });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao carregar o agente operador.";
-    return NextResponse.json({ error: message }, { status: authErrorStatus(error) });
+    const status = error instanceof ModuloBloqueadoError ? 403 : authErrorStatus(error);
+    return NextResponse.json({ error: message }, { status });
   }
 }
 
@@ -40,6 +44,7 @@ export async function PUT(request: Request) {
   try {
     const session = await requireAdmin();
     const scope = await getDevelopmentTenantScope();
+    await assertAgenteOperadorLiberado(scope);
     const body = (await request.json().catch(() => ({}))) as {
       ativo?: unknown;
       entradaNotas?: unknown;
@@ -62,7 +67,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({ config });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao salvar o agente operador.";
-    const status = error instanceof AgenteOperadorError ? 400 : authErrorStatus(error);
+    const status = error instanceof AgenteOperadorError ? 400 : error instanceof ModuloBloqueadoError ? 403 : authErrorStatus(error);
     return NextResponse.json({ error: message }, { status });
   }
 }

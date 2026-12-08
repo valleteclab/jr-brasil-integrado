@@ -1,9 +1,16 @@
 import { PageHeader } from "@/components/shared/PageHeader";
 import { AgenteOperadorPainel } from "@/components/erp/AgenteOperadorPainel";
+import { ModuloBloqueado } from "@/components/erp/ModuloBloqueado";
+import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
+import { agenteOperadorLiberado } from "@/domains/agente-operador/agente-operador-use-cases";
 
 export const dynamic = "force-dynamic";
 
-export default function AgenteOperadorPage() {
+export default async function AgenteOperadorPage() {
+  // Módulo liberado por cliente pelo dono do SaaS (painel /admin).
+  const scope = await getDevelopmentTenantScope();
+  if (!(await agenteOperadorLiberado(scope.tenantId))) return <ModuloBloqueado titulo="Agente operador indisponível" />;
+
   return (
     <>
       <PageHeader eyebrow="Automação" title="Agente operador">

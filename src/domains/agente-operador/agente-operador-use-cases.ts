@@ -7,6 +7,7 @@ import { notificar } from "@/domains/comunicacao/application/comunicacao-use-cas
 import { getWhatsappRuntime, sendWhatsappText } from "@/lib/whatsapp/whatsapp-service";
 import { importDistributedNfeFromStoredXml } from "@/lib/services/nfe-distribution";
 import { processFiscalEntry, reverseFiscalEntry } from "@/domains/products/application/fiscal-entry-use-cases";
+import { ModuloBloqueadoError } from "@/lib/auth/tenant-features";
 import { avaliarEntradaParaLancamento, moeda } from "./entrada-notas-regras";
 
 /**
@@ -25,6 +26,20 @@ const LIMITE_NOTAS_POR_CICLO = 20;
 const DIAS_RETROATIVOS_PADRAO = 7;
 
 export class AgenteOperadorError extends Error {}
+
+/**
+ * O agente é um MÓDULO liberado por cliente pelo dono do SaaS (Tenant.agenteOperadorHabilitado,
+ * painel /admin). Diferente das outras flags, aqui a leitura é fail-CLOSED: um agente que age
+ * sozinho não pode rodar por causa de uma falha de leitura.
+ */
+export async function agenteOperadorLiberado(tenantId: string): Promise<boolean> {
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { agenteOperadorHabilitado: true } });
+  return tenant?.agenteOperadorHabilitado === true;
+}
+
+export async function assertAgenteOperadorLiberado(scope: TenantScope): Promise<void> {
+  if (!(await agenteOperadorLiberado(scope.tenantId))) throw new ModuloBloqueadoError("agenteOperadorHabilitado");
+}
 
 export type AgenteOperadorConfigDto = {
   ativo: boolean;
@@ -556,6 +571,8 @@ export async function executarCicloEmpresa(scope: TenantScope): Promise<Resultad
     where: { tenantId: scope.tenantId, empresaId: scope.empresaId }
   });
   if (!cfg?.ativo) return null;
+  // Módulo retirado do cliente pelo dono do SaaS: a configuração fica guardada, mas nada roda.
+  if (!(await agenteOperadorLiberado(scope.tenantId))) return null;
   // Ambiente vem da configuração fiscal (o cron não tem sessão): a entrada nasce no ambiente certo.
   const fiscal = await prisma.configuracaoFiscal.findFirst({
     where: { tenantId: scope.tenantId, empresaId: scope.empresaId },
@@ -591,10 +608,18 @@ export async function runAgenteOperadorCron(): Promise<{
   empresas: number;
   resultados: Array<{ empresaId: string; resumo?: string; erro?: string }>;
 }> {
-  const configs = await prisma.agenteOperadorConfig.findMany({
+  const ativos = await prisma.agenteOperadorConfig.findMany({
     where: { ativo: true },
     select: { tenantId: true, empresaId: true }
   });
+  // Só clientes com o módulo liberado pelo dono do SaaS.
+  const liberados = new Set(
+    (await prisma.tenant.findMany({
+      where: { id: { in: Array.from(new Set(ativos.map((c) => c.tenantId))) }, agenteOperadorHabilitado: true },
+      select: { id: true }
+    })).map((t) => t.id)
+  );
+  const configs = ativos.filter((c) => liberados.has(c.tenantId));
   const resultados: Array<{ empresaId: string; resumo?: string; erro?: string }> = [];
   for (const cfg of configs) {
     try {

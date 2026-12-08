@@ -7,7 +7,7 @@
  *      - nota de fornecedor conhecido, item já vinculado e duplicata do XML → LANÇADA (estoque + contas a pagar);
  *      - nota com item desconhecido → PENDÊNCIA com motivo;
  *      - nota destinada a outro CNPJ → ERRO (não vira entrada).
- *    Depois confere: segundo ciclo não duplica nada, "Desfazer" estorna, pendência fecha sozinha
+ *    Antes confere o gate do módulo (liberado por cliente no /admin). Depois confere: segundo ciclo não duplica nada, "Desfazer" estorna, pendência fecha sozinha
  *    quando a pessoa resolve a nota pela tela. Cria e remove os próprios dados.
  *
  * Uso: npx tsx scripts/test-agente-operador.ts   (sem DATABASE_URL roda só a parte 1)
@@ -111,6 +111,7 @@ async function comBanco() {
   await prisma.produtoFiscal.create({ data: { ...scope, produtoId: produto.id, ncm: "73181500", finalidadePadrao: "REVENDA" } });
   await prisma.produtoFornecedor.create({ data: { ...scope, produtoId: produto.id, fornecedorId: fornecedor.id, codigoFornecedor: `F-${sufixo}` } });
   const cfgAntes = await prisma.agenteOperadorConfig.findUnique({ where: { empresaId: scope.empresaId } });
+  const flagAntes = (await prisma.tenant.findUnique({ where: { id: scope.tenantId }, select: { agenteOperadorHabilitado: true } }))?.agenteOperadorHabilitado ?? false;
 
   try {
     const docs = [
@@ -135,7 +136,17 @@ async function comBanco() {
       criados.docs.push(doc.id);
     }
 
-    // Desligado: ciclo não faz nada.
+    // Módulo NÃO liberado pelo dono do SaaS: nem com o agente ligado ele roda (nem pelo cron).
+    await prisma.tenant.update({ where: { id: scope.tenantId }, data: { agenteOperadorHabilitado: false } });
+    await ag.salvarConfigAgenteOperador(scope, admin.usuarioId, { ativo: true });
+    assert.equal(await ag.executarCicloEmpresa(scope), null, "módulo bloqueado não roda");
+    const cronBloqueado = await ag.runAgenteOperadorCron();
+    assert.ok(!cronBloqueado.resultados.some((r) => r.empresaId === scope.empresaId), "cron ignora cliente sem o módulo");
+    await assert.rejects(() => ag.assertAgenteOperadorLiberado(scope), /não está liberado/);
+    await prisma.tenant.update({ where: { id: scope.tenantId }, data: { agenteOperadorHabilitado: true } });
+    await ag.assertAgenteOperadorLiberado(scope);
+
+    // Módulo liberado, agente desligado pelo cliente: ciclo não faz nada.
     await ag.salvarConfigAgenteOperador(scope, admin.usuarioId, { ativo: false });
     assert.equal(await ag.executarCicloEmpresa(scope), null);
 
@@ -202,7 +213,7 @@ async function comBanco() {
     // Escopo: outra empresa não enxerga nem age sobre as atividades desta.
     const outro = { tenantId: "tenant-inexistente", empresaId: scope.empresaId };
     await assert.rejects(() => ag.encerrarPendencia(outro, admin.usuarioId, pendencia.id, "DESCARTADA"), /não encontrada/);
-    console.log("OK ciclo: lança, pendência, erro, idempotente, desfazer, fecha pendência, escopo");
+    console.log("OK ciclo: módulo por cliente, lança, pendência, erro, idempotente, desfazer, fecha pendência, escopo");
   } finally {
     const entradas = Array.from(new Set(criados.entradas));
     await prisma.agenteOperadorAtividade.deleteMany({ where: { empresaId: scope.empresaId, OR: [{ entidadeId: { in: [...entradas, ...criados.docs] } }] } });
@@ -230,6 +241,7 @@ async function comBanco() {
     } else {
       await prisma.agenteOperadorConfig.deleteMany({ where: { empresaId: scope.empresaId } });
     }
+    await prisma.tenant.update({ where: { id: scope.tenantId }, data: { agenteOperadorHabilitado: flagAntes } });
     await prisma.$disconnect();
   }
 }

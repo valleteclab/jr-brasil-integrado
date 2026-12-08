@@ -62,7 +62,8 @@ catálogo: `docs/MCP.md`.
 
 ## Agente operador
 
-Faz sozinho rotinas do dia a dia e avisa o que fez (painel ERP → Agente operador, sino e
+Módulo liberado por cliente pelo dono do SaaS (`/admin` → cliente → Agente operador; desligado
+por padrão). Faz sozinho rotinas do dia a dia e avisa o que fez (painel ERP → Agente operador, sino e
 WhatsApp). Primeira rotina: entrada das NF-e recebidas da SEFAZ. Só lança notas com vínculo,
 finalidade e duplicatas confiáveis; o resto vira pendência com o motivo, e todo lançamento
 pode ser desfeito. Roda pelo cron `/api/cron/agente-operador` (mesmo `CRON_SECRET` da

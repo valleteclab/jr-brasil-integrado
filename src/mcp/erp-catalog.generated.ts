@@ -6,17 +6,17 @@ import type { ErpOperacaoCatalogo, RouteModule } from "./erp-catalog-types";
 export const ERP_CATALOGO: ErpOperacaoCatalogo[] = [
   {
     rota: "/api/erp/agente-operador/atividades/[id]",
-    metodos: {"POST":{"descricao":"Ação sobre uma atividade do agente operador. Body { acao }: \"desfazer\" estorna a entrada fiscal que o agente lançou (estoque e contas a pagar voltam); \"resolver\" ou \"descartar\" encerram uma pendência.","chama":["desfazerAtividade","encerrarPendencia"],"modulo":"entradas-fiscais","corpo":[{"nome":"acao","tipo":"unknown","opcional":true}]}},
+    metodos: {"POST":{"descricao":"Ação sobre uma atividade do agente operador. Body { acao }: \"desfazer\" estorna a entrada fiscal que o agente lançou (estoque e contas a pagar voltam); \"resolver\" ou \"descartar\" encerram uma pendência.","chama":["assertAgenteOperadorLiberado","desfazerAtividade","encerrarPendencia"],"modulo":"entradas-fiscais","corpo":[{"nome":"acao","tipo":"unknown","opcional":true}]}},
     carregar: () => import("@/app/api/erp/agente-operador/atividades/[id]/route") as unknown as Promise<RouteModule>
   },
   {
     rota: "/api/erp/agente-operador/executar",
-    metodos: {"POST":{"descricao":"Roda um ciclo do agente operador agora para a empresa atual (o mesmo que o cron faz de hora em hora): importa as NF-e recebidas, lança as de alta confiança e registra pendências.","chama":["executarCicloEmpresa","resumoCiclo"],"modulo":"entradas-fiscais"}},
+    metodos: {"POST":{"descricao":"Roda um ciclo do agente operador agora para a empresa atual (o mesmo que o cron faz de hora em hora): importa as NF-e recebidas, lança as de alta confiança e registra pendências.","chama":["assertAgenteOperadorLiberado","executarCicloEmpresa","resumoCiclo"],"modulo":"entradas-fiscais"}},
     carregar: () => import("@/app/api/erp/agente-operador/executar/route") as unknown as Promise<RouteModule>
   },
   {
     rota: "/api/erp/agente-operador",
-    metodos: {"GET":{"descricao":"Painel do agente operador: configuração da empresa + atividades recentes (o que o agente lançou, o que deixou como pendência e o que falhou). Filtros opcionais: ?tipo=PENDENCIA&status=ABERTA&limite=50.","chama":["obterConfigAgenteOperador","listarAtividadesAgenteOperador"],"modulo":"entradas-fiscais","query":["tipo","status","limite"]},"PUT":{"descricao":"Liga/desliga o agente operador e ajusta seus limites (só administrador): ativo, entradaNotas, valorMaximoAuto (teto por nota para lançar sozinho; null = sem teto), processarDesde (AAAA-MM-DD) e whatsappTelefone (recebe o resumo de cada ciclo).","chama":["salvarConfigAgenteOperador"],"admin":true,"corpo":[{"nome":"ativo","tipo":"unknown","opcional":true},{"nome":"entradaNotas","tipo":"unknown","opcional":true},{"nome":"valorMaximoAuto","tipo":"unknown","opcional":true},{"nome":"processarDesde","tipo":"unknown","opcional":true},{"nome":"whatsappTelefone","tipo":"unknown","opcional":true}]}},
+    metodos: {"GET":{"descricao":"Painel do agente operador: configuração da empresa + atividades recentes (o que o agente lançou, o que deixou como pendência e o que falhou). Filtros opcionais: ?tipo=PENDENCIA&status=ABERTA&limite=50.","chama":["assertAgenteOperadorLiberado","obterConfigAgenteOperador","listarAtividadesAgenteOperador"],"modulo":"entradas-fiscais","query":["tipo","status","limite"]},"PUT":{"descricao":"Liga/desliga o agente operador e ajusta seus limites (só administrador): ativo, entradaNotas, valorMaximoAuto (teto por nota para lançar sozinho; null = sem teto), processarDesde (AAAA-MM-DD) e whatsappTelefone (recebe o resumo de cada ciclo).","chama":["assertAgenteOperadorLiberado","salvarConfigAgenteOperador"],"admin":true,"corpo":[{"nome":"ativo","tipo":"unknown","opcional":true},{"nome":"entradaNotas","tipo":"unknown","opcional":true},{"nome":"valorMaximoAuto","tipo":"unknown","opcional":true},{"nome":"processarDesde","tipo":"unknown","opcional":true},{"nome":"whatsappTelefone","tipo":"unknown","opcional":true}]}},
     carregar: () => import("@/app/api/erp/agente-operador/route") as unknown as Promise<RouteModule>
   },
   {
