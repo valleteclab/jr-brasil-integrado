@@ -17,6 +17,7 @@ import { cUFFromUF } from "./endpoints";
 import { normalizeDocumento } from "@/lib/fiscal/documento";
 import { normalizeDfeKey } from "./chave";
 import { cstIbsCbsCoerente } from "@/domains/fiscal/nbs";
+import { dividirDescricaoProduto } from "../descricao-produto";
 
 const onlyDigits = (s: string | number | null | undefined) => String(s ?? "").replace(/\D/g, "");
 
@@ -389,6 +390,9 @@ export function buildNfeXml(input: EmitInput): BuildNfeResult {
     if (!cofins.nt) sum.vCOFINS = round2(sum.vCOFINS + (taxes?.valorCofins ?? 0));
 
     const cProd = (item.codigo?.trim() || String(numeroItem)).slice(0, 60);
+    // xProd tem no máximo 120 caracteres (rejeição 215 acima disso); o texto completo segue em
+    // infAdProd. Corta ANTES do escape: o limite do schema conta o valor, não a entidade XML.
+    const descricao = dividirDescricaoProduto(sanitize(item.descricao) || cProd);
     const ncm = onlyDigits(item.ncm) || "00000000";
     const cfop = onlyDigits(item.cfop) || "5102";
     const prod =
@@ -399,7 +403,7 @@ export function buildNfeXml(input: EmitInput): BuildNfeResult {
       // com xNome para carregar o aviso, como na NF-e 55). cStat 373 sem isso.
       tag("xProd", isNfce && tpAmb === "2" && numeroItem === 1
         ? "NOTA FISCAL EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL"
-        : esc(sanitize(item.descricao) || cProd)) +
+        : esc(descricao.xProd)) +
       tag("NCM", ncm) +
       (item.cest ? tag("CEST", onlyDigits(item.cest)) : "") +
       tag("CFOP", cfop) +
@@ -433,7 +437,9 @@ export function buildNfeXml(input: EmitInput): BuildNfeResult {
     const impostoDevol = doc.finalidade === "DEVOLUCAO"
       ? `<impostoDevol><pDevol>100.00</pDevol><IPI><vIPIDevol>${fmt(taxes?.valorIpi ?? 0)}</vIPIDevol></IPI></impostoDevol>`
       : "";
-    return `<det nItem="${numeroItem}">${prod}<imposto>${icms}${pis.xml}${cofins.xml}${ibsCbs}</imposto>${impostoDevol}</det>`;
+    // Ordem do leiaute dentro de <det>: prod, imposto, impostoDevol, infAdProd.
+    const infAdProd = descricao.infAdProd ? tag("infAdProd", esc(descricao.infAdProd)) : "";
+    return `<det nItem="${numeroItem}">${prod}<imposto>${icms}${pis.xml}${cofins.xml}${ibsCbs}</imposto>${impostoDevol}${infAdProd}</det>`;
   }).join("");
 
   // Totalizador IBS/CBS (NT 2025.002) — soma dos itens (a SEFAZ valida total == Σ itens). Vem
