@@ -2214,7 +2214,9 @@ async function gravarVinculoItem(
     if (input.criarNovoSku) {
       // Insumo (industrialização/material de serviço) vira SKU mas não é vendido — não exige preço.
       const ehInsumoSku = finalidadeEhInsumo(input.finalidade ?? item.finalidade);
-      if (!ehInsumoSku && (!input.precoVenda || input.precoVenda <= 0)) {
+      // Na correção fiscal a mercadoria já foi comprada e lançada — o preço de venda é decisão de
+      // cadastro, feita depois. Exigir aqui travaria a correção de um código de item no SPED.
+      if (!ehInsumoSku && !input.correcaoFiscal && (!input.precoVenda || input.precoVenda <= 0)) {
         throw new Error("Informe o preço de venda para criar um novo SKU.");
       }
 

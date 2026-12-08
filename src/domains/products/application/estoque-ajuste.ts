@@ -108,6 +108,26 @@ export async function ajustarEstoqueItem(tx: Prisma.TransactionClient, scope: Te
 }
 
 /**
+ * O que fazer com o saldo quando o item muda de produto e/ou de finalidade. Puro, para teste.
+ *
+ * Só "sai" de onde o item estava lançado no estoque; só "entra" onde ele passa a estar. Mesmo
+ * produto e mesma condição de estoque → nada a fazer (a correção foi só de NCM/CFOP).
+ */
+export function decidirTransferencia(
+  de: { produtoId: string | null; movimentava: boolean },
+  para: { produtoId: string | null; movimenta: boolean }
+): { sai: boolean; entra: boolean } {
+  // Órfão: estava marcado como no estoque mas sem produto — o saldo dele ficou preso num produto
+  // que já não se sabe qual é. Pôr no produto novo duplicaria a quantidade; fica para inventário.
+  if (de.movimentava && !de.produtoId) return { sai: false, entra: false };
+  const mesmoProduto = de.produtoId === para.produtoId;
+  return {
+    sai: Boolean(de.movimentava && de.produtoId && (!para.movimenta || !mesmoProduto)),
+    entra: Boolean(para.movimenta && para.produtoId && (!de.movimentava || !mesmoProduto))
+  };
+}
+
+/**
  * Leva o estoque de um item de entrada do produto errado para o certo.
  *
  * Cobre as três situações da correção de vínculo/finalidade:
@@ -128,9 +148,7 @@ export async function transferirEstoqueDoItem(
   }
 ): Promise<{ saiu: boolean; entrou: boolean }> {
   const { item, entrada, de, para } = args;
-  const mesmoProduto = de.produtoId === para.produtoId;
-  const sai = Boolean(de.movimentava && de.produtoId && (!para.movimenta || !mesmoProduto));
-  const entra = Boolean(para.movimenta && para.produtoId && (!de.movimentava || !mesmoProduto));
+  const { sai, entra } = decidirTransferencia(de, para);
   if (!sai && !entra) return { saiu: false, entrou: false };
 
   const deposito = await tx.deposito.findFirst({
