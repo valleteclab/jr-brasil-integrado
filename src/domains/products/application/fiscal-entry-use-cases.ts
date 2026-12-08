@@ -18,7 +18,7 @@ import { sugerirClassificacaoEntrada } from "@/domains/finance/application/class
 import { sugerirCategoriasEntrada } from "./ai-enrichment-use-cases";
 import { criarGeradorSkuAutomatico } from "./product-use-cases";
 import { mesmaPosicaoNcm, sugestaoVinculoPlausivel } from "./vinculo-divergente";
-import { transferirEstoqueDoItem } from "./estoque-ajuste";
+import { depositoDaEntrada, transferirEstoqueDoItem } from "./estoque-ajuste";
 
 const FISCAL_TRANSACTION_OPTIONS = {
   maxWait: 10000,
@@ -325,11 +325,15 @@ async function upsertProductFiscalFromEntryItem(
   // Memoriza a finalidade e as marcas de ST e de PIS/COFINS MONOFÁSICO no perfil fiscal do produto
   // para que próximas entradas — e a emissão/apuração — herdem a classificação automaticamente.
   // ST/monofásico só são marcados (nunca desmarcados aqui): basta uma entrada substituída/monofásica.
+  // Mesma regra do cadastro do produto: o NCM do XML só substitui o do perfil fiscal se estiver
+  // vazio ou for da mesma posição (4 primeiros dígitos). Um vínculo errado não contamina mais o
+  // NCM usado na emissão e no SPED.
+  const atual = await tx.produtoFiscal.findUnique({ where: { produtoId }, select: { ncm: true } });
+  const aceitaNcm = !atual?.ncm || mesmaPosicaoNcm(atual.ncm, item.ncm);
   await tx.produtoFiscal.upsert({
     where: { produtoId },
     update: {
-      ncm: item.ncm,
-      cest: item.cest || null,
+      ...(aceitaNcm ? { ncm: item.ncm, cest: item.cest || null } : {}),
       regraTributariaId: undefined,
       ...(item.finalidade ? { finalidadePadrao: item.finalidade } : {}),
       ...(item.st ? { icmsSt: true } : {}),
@@ -991,22 +995,8 @@ export async function processFiscalEntry(
       parcelas.push({ registro: parcela, pago: installment.pago, pagoEm: installment.pagoEm });
     }
 
-    const deposito = await tx.deposito.upsert({
-      where: {
-        tenantId_empresaId_nome: {
-          tenantId: scope.tenantId,
-          empresaId: scope.empresaId,
-          nome: "Galpão LEM-1 · Estoque geral"
-        }
-      },
-      update: {},
-      create: {
-        tenantId: scope.tenantId,
-        empresaId: scope.empresaId,
-        nome: "Galpão LEM-1 · Estoque geral",
-        uf: "BA"
-      }
-    });
+    // Depósito padrão da empresa (Deposito.padrao); sem nenhum, cria o padrão histórico.
+    const deposito = await depositoDaEntrada(tx, scope);
     // Categoria por produto: usa a sugerida pela IA (ou "Sem categoria"); faz upsert sob demanda,
     // com cache por slug para não repetir a consulta dentro do loop.
     const categoriaCache = new Map<string, string>();
@@ -1575,17 +1565,8 @@ export async function reverseFiscalEntry(scope: TenantScope, entradaFiscalId: st
       throw new Error("Não é possível estornar a entrada fiscal porque existe conta a pagar já baixada.");
     }
 
-    const deposito = await tx.deposito.findFirst({
-      where: {
-        tenantId: scope.tenantId,
-        empresaId: scope.empresaId,
-        nome: "Galpão LEM-1 · Estoque geral"
-      }
-    });
-
-    if (!deposito) {
-      throw new Error("Depósito padrão da entrada fiscal não encontrado.");
-    }
+    // Estorna no mesmo depósito em que a entrada lançou o estoque.
+    const deposito = await depositoDaEntrada(tx, scope, entrada.id);
 
     let reversedItems = 0;
 

@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { TenantScope } from "@/lib/auth/dev-session";
 import { custoMedioApos } from "./custo-medio";
+import { getDefaultDeposito } from "@/domains/stock/application/stock-service";
 
 /**
  * Ajuste de estoque de um item de entrada já processado — tirar ou pôr a quantidade da nota num
@@ -14,6 +15,29 @@ import { custoMedioApos } from "./custo-medio";
 
 /** Depósito onde o processamento da entrada fiscal lança o estoque. */
 export const DEPOSITO_PADRAO_ENTRADA = "Galpão LEM-1 · Estoque geral";
+
+/**
+ * Depósito em que uma entrada fiscal lançou estoque. Usa o depósito do movimento
+ * ENTRADA_FISCAL da própria nota (assim estorno e correções voltam ao mesmo lugar,
+ * mesmo que o padrão da empresa tenha mudado depois). Sem movimento registrado,
+ * cai no depósito padrão da empresa (Deposito.padrao), criando-o se faltar.
+ */
+export async function depositoDaEntrada(tx: Prisma.TransactionClient, scope: TenantScope, entradaId?: string | null) {
+  if (entradaId) {
+    const movimento = await tx.estoqueMovimento.findFirst({
+      where: { tenantId: scope.tenantId, empresaId: scope.empresaId, documentoTipo: "ENTRADA_FISCAL", documentoId: entradaId },
+      select: { depositoId: true },
+      orderBy: { criadoEm: "asc" }
+    });
+    if (movimento?.depositoId) {
+      const deposito = await tx.deposito.findFirst({
+        where: { id: movimento.depositoId, tenantId: scope.tenantId, empresaId: scope.empresaId }
+      });
+      if (deposito) return deposito;
+    }
+  }
+  return getDefaultDeposito(tx, scope);
+}
 
 export class SaldoInsuficienteError extends Error {
   constructor(message: string) {
@@ -151,11 +175,7 @@ export async function transferirEstoqueDoItem(
   const { sai, entra } = decidirTransferencia(de, para);
   if (!sai && !entra) return { saiu: false, entrou: false };
 
-  const deposito = await tx.deposito.findFirst({
-    where: { tenantId: scope.tenantId, empresaId: scope.empresaId, nome: DEPOSITO_PADRAO_ENTRADA },
-    select: { id: true }
-  });
-  if (!deposito) throw new Error("Depósito padrão da entrada fiscal não encontrado.");
+  const deposito = await depositoDaEntrada(tx, scope, entrada.id);
 
   const fator = Number(item.fatorConversao) > 0 ? Number(item.fatorConversao) : 1;
   const quantidade = Number(item.quantidade) * fator;
