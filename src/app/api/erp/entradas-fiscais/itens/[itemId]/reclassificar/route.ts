@@ -8,6 +8,7 @@ import {
   ReclassificacaoError
 } from "@/domains/products/application/reclassificar-finalidade-use-cases";
 import { isFinalidadeEntrada } from "@/domains/fiscal/finalidade-entrada";
+import { SaldoInsuficienteError } from "@/domains/products/application/estoque-ajuste";
 
 /** Prévia do impacto (estoque e SPED) antes de confirmar. Não altera nada. */
 export async function GET(request: Request, { params }: { params: { itemId: string } }) {
@@ -24,7 +25,7 @@ export async function GET(request: Request, { params }: { params: { itemId: stri
     const message = error instanceof Error ? error.message : "Erro ao simular a reclassificação.";
     return NextResponse.json(
       { error: message },
-      { status: authErrorStatus(error, error instanceof ReclassificacaoError ? 400 : 500) }
+      { status: authErrorStatus(error, error instanceof ReclassificacaoError || error instanceof SaldoInsuficienteError ? 400 : 500) }
     );
   }
 }
@@ -51,7 +52,7 @@ export async function PATCH(request: Request, { params }: { params: { itemId: st
     const message = error instanceof Error ? error.message : "Erro ao reclassificar a finalidade.";
     return NextResponse.json(
       { error: message },
-      { status: authErrorStatus(error, error instanceof ReclassificacaoError ? 400 : 500) }
+      { status: authErrorStatus(error, error instanceof ReclassificacaoError || error instanceof SaldoInsuficienteError ? 400 : 500) }
     );
   }
 }

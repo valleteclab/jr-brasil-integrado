@@ -9,6 +9,7 @@ import {
   detectarVinculosDivergentes,
   mesmaPosicaoNcm,
   nomeSugerido,
+  sugestaoVinculoPlausivel,
   LIMITE_REVISAO,
   type ItemParaAnalise
 } from "../src/domains/products/application/vinculo-divergente";
@@ -91,6 +92,20 @@ conferir("item sem produto não entra na lista", detectarVinculosDivergentes(sem
 // --- nome sugerido ------------------------------------------------------------
 conferir("nome sugerido limpa espaços", nomeSugerido("  CABO   COBRE  NU 10MM  "), "CABO COBRE NU 10MM");
 conferir("nome sugerido corta no limite", nomeSugerido("ABCDEFGHIJ", 5), "ABCDE");
+
+// --- plausibilidade da sugestão de vínculo (casos reais de novembro/2026) -------
+const plaus = (d: string, n: string, pn: string, pncm: string, g: string | null = null, pg: string | null = null) =>
+  sugestaoVinculoPlausivel({ descricao: d, ncm: n, gtin: g }, { nome: pn, ncm: pncm, gtin: pg }).plausivel;
+conferir("Mini CPU → BRITA (com NCM contaminado de carregador) é barrada", plaus("Mini Cpu Intel Core I3", "84715010", "BRITA 3/4 ( M )", "85044010"), false);
+conferir("Caixa de inspeção → CIMENTO é barrada", plaus("CAIXA DE INSPECAO N2 P/ATERRAMENTO", "39172900", "CIMENTO 50 KG CP II", "25232910"), false);
+conferir("ARLA 32 → ANEL DE VEDAÇÃO é barrada", plaus("ARLA 32 A GRANEL", "31021010", "ANEL DE VEDACAO FIXANEL", "73181400"), false);
+conferir("Mini PC → GASOLINA é barrada", plaus("MINI PC DELL 3080 i3 10", "84715010", "GASOLINA C COMUM", "27101259"), false);
+conferir("produto sem NCM e sem palavra em comum é barrado", plaus("FONTE 90W DELL", "85044010", "GASOLINA C COMUM", ""), false);
+conferir("mesmo item com mesmo nome é aceito", plaus("MONITOR 23", "85287200", "MONITOR 23", "85287200"), true);
+// Fornecedor que classifica mal (NF-e 332: Mini CPU com NCM de comando numérico) não pode
+// impedir o vínculo certo — o nome em comum segura.
+conferir("NCM ruim do fornecedor com nome em comum é aceito", plaus("MINI CPU DELL OPTIPLEX 3080", "85371011", "MINI CPU DELL OPTIPLEX", "84715010"), true);
+conferir("GTIN idêntico vence tudo", plaus("XYZ", "11111111", "ABC", "99999999", "7892509144803", "7892509144803"), true);
 
 console.log(falhas === 0 ? "\nTodos os casos passaram." : `\n${falhas} caso(s) com falha.`);
 process.exit(falhas === 0 ? 0 : 1);

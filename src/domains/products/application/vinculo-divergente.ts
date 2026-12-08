@@ -113,3 +113,48 @@ export function nomeSugerido(descricaoFornecedor: string, limite = 120): string 
   const limpo = descricaoFornecedor.replace(/\s+/g, " ").trim();
   return limpo.length > limite ? limpo.slice(0, limite).trimEnd() : limpo;
 }
+
+/** Palavras com conteúdo (3+ letras/dígitos), sem acento e em minúsculas. */
+function palavras(texto: string | null | undefined): Set<string> {
+  return new Set(
+    (texto ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((p) => p.length >= 3)
+  );
+}
+
+/**
+ * A sugestão de vínculo (da IA ou da memória fornecedor+código) é plausível?
+ *
+ * Existe porque um erro de vínculo se realimentava: "Mini CPU" ligada à BRITA gravava a memória
+ * "este código deste fornecedor = BRITA", e a próxima nota repetia sozinha. Barra a sugestão quando
+ * o produto é de OUTRO tipo de mercadoria (posição de NCM diferente) E não divide nenhuma palavra com
+ * o item — os dois sinais juntos, porque cada um sozinho tem exceção legítima (fornecedor que
+ * classifica mal; produto renomeado no cadastro).
+ *
+ * GTIN igual vence tudo: é o único identificador que não depende de quem cadastrou.
+ */
+export function sugestaoVinculoPlausivel(
+  item: { descricao: string | null; ncm: string | null; gtin: string | null },
+  produto: { nome: string | null; ncm: string | null; gtin: string | null }
+): { plausivel: boolean; motivo: string } {
+  const gtinItem = digitos(item.gtin);
+  if (gtinItem.length >= 8 && gtinItem === digitos(produto.gtin)) {
+    return { plausivel: true, motivo: "GTIN idêntico" };
+  }
+  // Sem NCM dos dois lados não há como afirmar "mesmo tipo" — aí só a palavra em comum sustenta.
+  const ncmComparavel = digitos(item.ncm).length >= 4 && digitos(produto.ncm).length >= 4;
+  const mesmoTipo = ncmComparavel && mesmaPosicaoNcm(item.ncm, produto.ncm);
+  const doItem = palavras(item.descricao);
+  const comuns = Array.from(palavras(produto.nome)).filter((p) => doItem.has(p));
+  if (!mesmoTipo && comuns.length === 0) {
+    return {
+      plausivel: false,
+      motivo: `produto "${produto.nome ?? "?"}" é de outro tipo de mercadoria (NCM ${digitos(produto.ncm) || "?"} × ${digitos(item.ncm) || "?"}) e não tem nenhuma palavra em comum com o item`
+    };
+  }
+  return { plausivel: true, motivo: mesmoTipo ? "mesmo tipo de mercadoria" : `palavras em comum: ${comuns.join(", ")}` };
+}
