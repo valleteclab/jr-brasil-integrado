@@ -82,27 +82,29 @@ export function avaliarEntradaParaLancamento(
     motivos.push("Nota de devolução: precisa de conferência manual.");
   }
 
+  // Um motivo por item (com todos os problemas dele), para a pendência ler como uma lista curta.
   for (const item of entrada.itens) {
-    const rotulo = `Item ${item.itemNumero} (${item.descricaoFornecedor})`;
-    if (!(item.quantidade > 0)) motivos.push(`${rotulo}: quantidade inválida.`);
+    const problemas: string[] = [];
+    if (!(item.quantidade > 0)) problemas.push("quantidade inválida");
     if (!item.finalidade) {
-      motivos.push(`${rotulo}: sem finalidade definida.`);
+      problemas.push("sem finalidade definida");
     } else {
       if (!FINALIDADES_AUTOMATICAS.has(item.finalidade)) {
-        motivos.push(`${rotulo}: finalidade ${item.finalidade} exige conferência manual.`);
+        problemas.push(`finalidade ${item.finalidade} exige conferência manual`);
       }
       if (!ORIGENS_FINALIDADE_CONFIAVEIS.has(item.finalidadeOrigem ?? "")) {
-        motivos.push(`${rotulo}: finalidade ${item.finalidade} foi sugerida (${item.finalidadeOrigem ?? "sem origem"}), não confirmada.`);
+        problemas.push(`finalidade ${item.finalidade} foi sugerida (${item.finalidadeOrigem ?? "sem origem"}), não confirmada`);
       }
     }
     if (item.movimentaEstoque) {
       if (!item.produtoId) {
-        motivos.push(`${rotulo}: sem produto vinculado (o lançamento criaria um produto novo).`);
+        problemas.push("sem produto vinculado (o lançamento criaria um produto novo)");
       } else if (item.revisarVinculo || (item.confiancaVinculo ?? 0) < CONFIANCA_MINIMA_VINCULO) {
-        motivos.push(`${rotulo}: vínculo com o produto precisa de revisão (confiança ${item.confiancaVinculo ?? 0}%).`);
+        problemas.push(`vínculo com o produto precisa de revisão (confiança ${item.confiancaVinculo ?? 0}%)`);
       }
-      if (!item.ncm) motivos.push(`${rotulo}: sem NCM.`);
+      if (!item.ncm) problemas.push("sem NCM");
     }
+    if (problemas.length) motivos.push(`Item ${item.itemNumero} (${item.descricaoFornecedor}): ${problemas.join("; ")}.`);
   }
 
   if (!entrada.parcelas.length) {
