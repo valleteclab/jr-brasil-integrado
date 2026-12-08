@@ -24,6 +24,8 @@ export async function GET() {
   }
 }
 
+// Autoriza um telefone a operar o agente pelo WhatsApp nesta empresa. Corpo: telefone (com DDD, só dígitos são usados), nome,
+// role (GESTOR|VENDEDOR, padrão VENDEDOR). Único por empresa. Restrito a admin.
 export async function POST(request: Request) {
   try {
     // Autoriza um telefone a operar o agente (controle de acesso) — restrito a admin.

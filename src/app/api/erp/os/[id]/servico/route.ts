@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { addServico, removeServico } from "@/domains/service-order/application/service-order-use-cases";
 
+// Adiciona servico (mao de obra) a OS. Corpo: descricao, horas e valorHora (>0); opcionais codigoServicoLc116
+// (validado, usado na NFS-e) e tecnicoId. Recalcula os totais. Bloqueado em OS FATURADA/CANCELADA.
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("os");
@@ -35,6 +37,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
   }
 }
 
+// Remove um servico (mao de obra) da OS. Corpo JSON: { servicoId }. Recalcula os totais.
+// Bloqueado em OS FATURADA/CANCELADA. Exclusao definitiva do item.
 export async function DELETE(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("os");

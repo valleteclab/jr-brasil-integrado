@@ -11,6 +11,8 @@ function paramsFromUrl(request: Request): { mes?: number; ano?: number } {
   return { mes: Number.isFinite(mes) ? mes : undefined, ano: Number.isFinite(ano) ? ano : undefined };
 }
 
+// Abre em HTML (com botão de imprimir/salvar PDF) o pacote contábil do mês: resumo, checklist, notas de saída,
+// entradas fiscais, contas a receber/pagar e movimentos de estoque. Query: mes e ano (padrão: mês corrente).
 export async function GET(request: Request) {
   try {
     await requireModulo("relatorios");

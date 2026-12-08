@@ -4,6 +4,9 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Cadastra um cliente. Obrigatorios: razaoSocial e documento (CPF/CNPJ valido, unico no tenant).
+// Opcionais: nomeFantasia, inscricaoEstadual, segmento, limiteCredito, condicaoPagamento, tabelaPrecoId,
+// contatos[], enderecos[], status (padrao PENDENTE_APROVACAO). Retorna { id } com 201. Audita.
 export async function POST(request: Request) {
   try {
     await requireModulo("clientes");

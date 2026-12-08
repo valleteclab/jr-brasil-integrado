@@ -58,6 +58,8 @@ function fechamentoCsv(r: FechamentoMensalReport): string {
   return linhas.join("\n");
 }
 
+// Baixa em CSV (separador ;) o fechamento mensal gerencial: IDEAL (orçamento) × REAL por classificação, receitas,
+// totais de entradas/saídas e títulos pagos por classificação. Query: mes e ano (padrão: mês corrente).
 export async function GET(request: Request) {
   try {
     await requireModulo("relatorios");

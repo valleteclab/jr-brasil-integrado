@@ -3,6 +3,7 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireAdmin, SessionError, ForbiddenError } from "@/lib/auth/session";
 import { listVendedores, createVendedor } from "@/domains/sales/application/comissao-use-cases";
 
+// Lista os vendedores da empresa (ativos e inativos) com e-mail e percentual de comissão.
 export async function GET() {
   try {
     const scope = await getDevelopmentTenantScope();

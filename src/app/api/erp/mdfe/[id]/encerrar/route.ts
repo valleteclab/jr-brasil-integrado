@@ -6,6 +6,8 @@ import { encerrarMdfe } from "@/domains/fiscal/application/mdfe-use-cases";
 
 export const maxDuration = 120;
 
+// Encerra na SEFAZ um MDF-e autorizado ao fim do transporte. Corpo opcional: municipioIbge e uf do
+// encerramento (padrao: municipio de descarga/UF de destino). Irreversivel. Retorna 422 se rejeitado.
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("fiscal");

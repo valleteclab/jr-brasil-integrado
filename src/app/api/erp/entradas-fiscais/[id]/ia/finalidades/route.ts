@@ -10,6 +10,8 @@ type RouteContext = {
   };
 };
 
+// Sugere por IA a finalidade de cada item da entrada fiscal (revenda, uso/consumo, imobilizado,
+// industrializacao) a partir de descricao/NCM/CFOP. Apenas retorna sugestoes; nao grava nada.
 export async function POST(_request: Request, context: RouteContext) {
   try {
     await requireModulo("entradas-fiscais");

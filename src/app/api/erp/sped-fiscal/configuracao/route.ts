@@ -28,6 +28,9 @@ export async function GET() {
   }
 }
 
+// Salva a configuracao do SPED Fiscal: perfil (A/B/C), contador, codigo de receita e vencimento do ICMS,
+// antecipacao parcial, ajuste CIAP, bloco K e credito presumido. Envie o objeto completo: campos omitidos
+// sao limpos/desligados. Exige o modulo SPED liberado na conta.
 export async function PUT(request: Request) {
   try {
     const session = await requireModulo("sped-fiscal");

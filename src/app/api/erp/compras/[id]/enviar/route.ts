@@ -6,6 +6,8 @@ import { sendPurchaseOrder, PurchaseValidationError } from "@/domains/purchasing
 
 type RouteContext = { params: Promise<{ id: string }> };
 
+// Marca o pedido de compra como ENVIADO ao fornecedor (só a partir de RASCUNHO).
+// Apenas muda o status e audita; não envia e-mail nem movimenta estoque ou financeiro.
 export async function POST(_request: Request, context: RouteContext) {
   try {
     await requireModulo("compras");

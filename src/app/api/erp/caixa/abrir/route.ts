@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { abrirCaixa, CaixaError } from "@/domains/cashier/application/cashier-use-cases";
 
+// Abre o turno de caixa da empresa em nome do usuário logado (só um caixa aberto por vez).
+// Corpo: saldoInicial (fundo de troco, opcional; vira movimento de ABERTURA em dinheiro) e observacao.
 export async function POST(request: Request) {
   try {
     // O operador é SEMPRE o usuário logado (nome + id da sessão) — o cliente não envia o nome,

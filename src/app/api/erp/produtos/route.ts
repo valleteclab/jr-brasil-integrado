@@ -5,6 +5,9 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Cadastra produto. Obrigatorio: name. Campos principais: sku (vazio = gerado), brand, category, type, unit, barcode, ncm,
+// cest, taxRuleId, costValue, priceValue, termPrice, minimumPrice, availableStock (saldo inicial), minimumStock, warehouse,
+// supplier, ecommerceVisible, imageUrl, aplicacoes. Cria categoria/marca/deposito por nome se nao existirem. Audita.
 export async function POST(request: Request) {
   try {
     await requireModulo("produtos");

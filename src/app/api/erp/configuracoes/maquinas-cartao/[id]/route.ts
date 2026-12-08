@@ -4,6 +4,7 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Atualiza uma máquina de cartão; só os campos enviados mudam (nome, adquirente, contaBancariaId, taxas %, prazos de repasse em dias, ativo). Gera auditoria.
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("configuracoes");
@@ -16,6 +17,7 @@ export async function PUT(request: Request, { params }: { params: { id: string }
   }
 }
 
+// Inativa (arquiva) a máquina de cartão: ativo=false, sem apagar histórico. Reversível via PUT com ativo=true. Gera auditoria.
 export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("configuracoes");

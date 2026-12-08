@@ -4,6 +4,7 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Testa a IA fazendo uma chamada real e curta à OpenRouter com a chave salva (consome tokens). Retorna ok e a resposta do modelo.
 export async function POST() {
   try {
     await requireModulo("configuracoes");

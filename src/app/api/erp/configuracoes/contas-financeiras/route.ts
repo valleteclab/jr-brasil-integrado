@@ -4,6 +4,7 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Lista as contas financeiras (caixa, corrente, poupança, cartão) da empresa, ativas e inativas, com saldos e dados Pix/cartão.
 export async function GET() {
   try {
     await requireModulo("configuracoes");
@@ -16,6 +17,8 @@ export async function GET() {
   }
 }
 
+// Cadastra conta financeira. Corpo: nome, tipo (CAIXA|CORRENTE|POUPANCA|CARTAO) obrigatórios; banco, agencia, conta, chavePix+tipoChavePix,
+// saldoInicial (vira o saldo atual), cartaoDiaFechamento/cartaoDiaVencimento (1..31, só CARTAO). Gera auditoria.
 export async function POST(request: Request) {
   try {
     await requireModulo("configuracoes");

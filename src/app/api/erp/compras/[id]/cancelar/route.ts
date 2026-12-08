@@ -6,6 +6,8 @@ import { cancelPurchaseOrder, PurchaseValidationError } from "@/domains/purchasi
 
 type RouteContext = { params: Promise<{ id: string }> };
 
+// Cancela um pedido de compra em RASCUNHO ou ENVIADO (status vira CANCELADO). Não pode ser desfeito.
+// Recusa pedidos RECEBIDO ou PARCIAL, pois o estoque já foi movimentado.
 export async function POST(_request: Request, context: RouteContext) {
   try {
     await requireModulo("compras");

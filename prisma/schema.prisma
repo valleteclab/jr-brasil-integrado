@@ -372,6 +372,9 @@ model Tenant {
   gastosHabilitado         Boolean                  @default(true) // /erp/gastos (gastos por cupom)
   cosmosHabilitado         Boolean                  @default(true) // /erp/configuracoes/cosmos (catálogo Cosmos)
   whatsappHabilitado       Boolean                  @default(true) // /erp/configuracoes/whatsapp
+  // Agente operador (rotinas automáticas, ex.: entrada de NF-e). OPT-IN: desligado até o dono do
+  // SaaS liberar para o cliente; depois o admin do cliente ainda liga o agente no painel.
+  agenteOperadorHabilitado Boolean                  @default(false) // /erp/agente-operador
   empresas                 Empresa[]
   vinculos                 UsuarioVinculo[]
   perfis                   Perfil[]
@@ -388,6 +391,7 @@ model Tenant {
   configEmail              ConfiguracaoEmail[]
   criadoEm                 DateTime                 @default(now())
   atualizadoEm             DateTime                 @updatedAt
+  oauthTokens  OAuthToken[]
 }
 
 model Empresa {
@@ -510,6 +514,7 @@ model Empresa {
 
   @@unique([tenantId, cnpj])
   @@index([tenantId])
+  oauthTokens  OAuthToken[]
 }
 
 // Tipo de negócio da empresa (cliente do ERP). Define o modo de PDV recomendado e quais
@@ -1215,12 +1220,14 @@ model Usuario {
   vinculos          UsuarioVinculo[]
   auditorias        Auditoria[]
   sessoes           Sessao[]
+  chavesApiAgente   ChaveApiAgente[]
   desafios2fa       Desafio2fa[]
   ultimoAcessoEm    DateTime?
   /// Última troca de senha (auditoria de segurança — exibida em Minha conta → Segurança).
   senhaAtualizadaEm DateTime?
   criadoEm          DateTime         @default(now())
   atualizadoEm      DateTime         @updatedAt
+  oauthTokens       OAuthToken[]
 }
 
 /// Desafio 2FA pendente: código de 6 dígitos (hash) enviado por WhatsApp, validade curta.
@@ -3653,6 +3660,10 @@ model ChaveApiAgente {
   empresaId    String
   tenant       Tenant    @relation(fields: [tenantId], references: [id])
   empresa      Empresa   @relation(fields: [empresaId], references: [id])
+  /// Usuário que criou a chave. As operações genéricas do MCP (erp_consultar/erp_executar)
+  /// rodam com a sessão e as permissões DESTE usuário; chaves sem usuário só têm as tools curadas.
+  usuarioId    String?
+  usuario      Usuario?  @relation(fields: [usuarioId], references: [id])
   nome         String
   role         AgentRole @default(GESTOR)
   hashChave    String    @unique
@@ -3663,6 +3674,66 @@ model ChaveApiAgente {
   atualizadoEm DateTime  @updatedAt
 
   @@index([tenantId, empresaId])
+}
+
+/// Cliente OAuth do MCP (ex.: claude.ai, ChatGPT), criado por Dynamic Client Registration
+/// (RFC 7591). Global da plataforma: não pertence a tenant — o vínculo com empresa/usuário
+/// nasce só quando um usuário autoriza (OAuthToken).
+model OAuthCliente {
+  id            String       @id @default(cuid())
+  /// client_id público entregue ao cliente.
+  clientId      String       @unique
+  /// Hash do client_secret (null = cliente público, só PKCE).
+  secretHash    String?
+  nome          String
+  redirectUris  String[]
+  criadoEm      DateTime     @default(now())
+  codigos       OAuthCodigo[]
+  tokens        OAuthToken[]
+}
+
+/// Código de autorização (uso único, 10 min), amarrado a PKCE S256 e ao redirect_uri.
+model OAuthCodigo {
+  id             String       @id @default(cuid())
+  codigoHash     String       @unique
+  clienteId      String
+  cliente        OAuthCliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  tenantId       String
+  empresaId      String
+  usuarioId      String
+  redirectUri    String
+  codeChallenge  String
+  recurso        String?
+  expiraEm       DateTime
+  usadoEm        DateTime?
+  criadoEm       DateTime     @default(now())
+
+  @@index([tenantId, empresaId])
+}
+
+/// Autorização concedida por um usuário a um cliente OAuth numa empresa. Guarda o par
+/// access/refresh vigente (só hashes); o refresh é rotativo. Revogar = revogadoEm.
+model OAuthToken {
+  id               String       @id @default(cuid())
+  clienteId        String
+  cliente          OAuthCliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  tenantId         String
+  empresaId        String
+  usuarioId        String
+  tenant           Tenant       @relation(fields: [tenantId], references: [id])
+  empresa          Empresa      @relation(fields: [empresaId], references: [id])
+  usuario          Usuario      @relation(fields: [usuarioId], references: [id])
+  accessHash       String       @unique
+  accessExpiraEm   DateTime
+  refreshHash      String       @unique
+  refreshExpiraEm  DateTime
+  revogadoEm       DateTime?
+  ultimoUsoEm      DateTime?
+  criadoEm         DateTime     @default(now())
+  atualizadoEm     DateTime     @updatedAt
+
+  @@index([tenantId, empresaId])
+  @@index([usuarioId])
 }
 
 model AgenteTelefone {
@@ -3965,4 +4036,57 @@ model LancamentoFaturaCartao {
 
   @@index([tenantId, empresaId, faturaCartaoId])
   @@index([contaPagarId])
+}
+
+/// Agente operador: rotinas que o sistema executa sozinho (comunicando, não pedindo) por empresa.
+/// Uma linha por empresa; desligado até alguém ativar em Configurações → Agente operador.
+model AgenteOperadorConfig {
+  id                String    @id @default(cuid())
+  tenantId          String
+  empresaId         String    @unique
+  ativo             Boolean   @default(false)
+  /// Rotina "Entrada de notas": importa NF-e recebidas (distribuição DF-e) e lança as de alta confiança.
+  entradaNotas      Boolean   @default(true)
+  /// Teto por nota para lançar sozinho; acima disso vira pendência. Nulo = sem teto.
+  valorMaximoAuto   Decimal?  @db.Decimal(14, 2)
+  /// Só considera NF-e emitidas a partir desta data (evita lançar histórico antigo ao ativar).
+  processarDesde    DateTime?
+  /// Telefone (com DDI/DDD) que recebe o resumo por WhatsApp; vazio = só painel.
+  whatsappTelefone  String?
+  ultimaExecucaoEm  DateTime?
+  ultimoResultado   String?
+  atualizadoPorId   String?
+  criadoEm          DateTime  @default(now())
+  atualizadoEm      DateTime  @updatedAt
+
+  @@index([tenantId])
+}
+
+/// Registro do que o agente operador fez (EXECUTADO), deixou para uma pessoa (PENDENCIA), não
+/// conseguiu (ERRO) ou teve desfeito (DESFEITO). `chave` evita duplicar o mesmo evento a cada ciclo.
+model AgenteOperadorAtividade {
+  id             String    @id @default(cuid())
+  tenantId       String
+  empresaId      String
+  rotina         String
+  tipo           String
+  /// Pendências: ABERTA → RESOLVIDA/DESCARTADA. Demais tipos nascem CONCLUIDA.
+  status         String    @default("CONCLUIDA")
+  chave          String
+  titulo         String
+  mensagem       String
+  entidade       String?
+  entidadeId     String?
+  link           String?
+  valor          Decimal?  @db.Decimal(14, 2)
+  detalhes       Json?
+  notificadoEm   DateTime?
+  resolvidoEm    DateTime?
+  resolvidoPorId String?
+  criadoEm       DateTime  @default(now())
+  atualizadoEm   DateTime  @updatedAt
+
+  @@unique([empresaId, chave])
+  @@index([tenantId, empresaId, criadoEm])
+  @@index([tenantId, empresaId, tipo, status])
 }

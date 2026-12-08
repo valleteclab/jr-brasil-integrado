@@ -4,6 +4,7 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Lista as regras tributarias da empresa (ICMS, IPI, PIS, COFINS, ISS, CBS, IBS, IS), ativas primeiro e por nome.
 export async function GET() {
   try {
     await requireModulo("regras-tributarias");
@@ -17,6 +18,9 @@ export async function GET() {
   }
 }
 
+// Cria regra tributaria. Obrigatorios: name, tax (ICMS|IPI|PIS|COFINS|ISS|CBS|IBS|IS), operation (VENDA, COMPRA...)
+// e validFrom. Opcionais: originState, destinationState, companyRegime, ncm, cest, cfop, cst, csosn, rate, baseReduction,
+// mva, stRate, fcp, campos gnre*, validUntil, active. Recusa duplicada ativa com os mesmos criterios. Audita.
 export async function POST(request: Request) {
   try {
     await requireModulo("regras-tributarias");

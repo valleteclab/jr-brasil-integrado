@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { transferStock } from "@/domains/stock/application/stock-adjust-use-cases";
 
+// Transfere um produto entre dois depósitos da empresa: SAIDA na origem e ENTRADA no destino ao mesmo custo unitário.
+// Corpo: produtoId, depositoOrigemId, depositoDestinoId (diferentes), quantidade > 0.
 export async function POST(request: Request) {
   try {
     await requireModulo("estoque");

@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { settleReceivable, FinanceValidationError } from "@/domains/finance/application/finance-use-cases";
 
+// Baixa (total ou parcial) uma conta a receber: credita o saldo da conta bancária, cria o movimento financeiro e marca PAGO/PARCIAL.
+// Corpo: valor (até o saldo em aberto), contaBancariaId obrigatório; opcionais juros, multa, descontoBaixa, dataPagamento,
+// formaPagamento e dados de cartão (maquinaCartaoId, bandeira, parcelas).
 export async function POST(
   request: Request,
   { params }: { params: { id: string } }

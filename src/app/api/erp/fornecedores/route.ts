@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { createSupplier, SupplierValidationError } from "@/domains/purchasing/application/supplier-use-cases";
 
+// Cadastra um fornecedor ativo. Obrigatorios: razaoSocial e documento (CPF/CNPJ valido, unico).
+// Opcionais: nomeFantasia, inscricaoEstadual, email, telefone, endereco (cep, logradouro, numero, bairro,
+// cidade, uf...), condicaoPagamento, observacoes. Retorna { id }. Registra auditoria.
 export async function POST(request: Request) {
   try {
     await requireModulo("fornecedores");

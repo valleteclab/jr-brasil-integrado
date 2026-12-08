@@ -32,6 +32,8 @@ async function dadosEmpresa(empresaId: string) {
   };
 }
 
+// Gera relatório em PDF com o logotipo da empresa. Query: tipo (vendas | estoque | financeiro | fiscal | dre |
+// fluxo-caixa | fechamento | ranking | previsto); dias (1-365, padrão 30) para vendas e dre; mes/ano para fechamento e previsto.
 export async function GET(request: Request) {
   try {
     await requireModulo("relatorios");

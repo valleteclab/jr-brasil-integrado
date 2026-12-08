@@ -42,6 +42,7 @@ export async function POST(request: Request) {
   }
 }
 
+// Retorna o resumo do certificado digital A1 salvo da empresa (titularCnpj, validade, arquivoNome) ou null se não houver. Nunca devolve o arquivo nem a senha.
 export async function GET() {
   try {
     await requireModulo("fiscal");

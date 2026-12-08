@@ -4,6 +4,7 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo, requireAdmin } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Retorna o status da integração Cosmos (consulta de produtos por GTIN/EAN): configurado, ativo, chaveFinal (últimos caracteres do token) e ultimoErro.
 export async function GET() {
   try {
     await requireModulo("configuracoes");
@@ -16,6 +17,8 @@ export async function GET() {
   }
 }
 
+// Salva a integração Cosmos (consulta GTIN). Corpo: token (obrigatório na 1ª vez; guardado criptografado), ativo, observacoes.
+// Restrito a admin.
 export async function PUT(request: Request) {
   try {
     // Grava o token do Cosmos (segredo) — restrito a admin.

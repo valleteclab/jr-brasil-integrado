@@ -9,6 +9,9 @@ import {
   recalcularNcmDosProdutos
 } from "@/domains/products/application/vinculo-divergente-use-cases";
 
+// Salva em lote os vinculos dos itens de entradas fiscais. Corpo: links[] (itemId, produtoId ou
+// criarNovoSku, nome, precos, finalidade, cfopEntrada, fatorConversao, unidadeVenda, correcaoFiscal) e
+// recalcularNcmDe[]. Atualiza credito recuperavel dos impostos; em correcao fiscal recalcula o NCM dos produtos afetados.
 export async function PUT(request: Request) {
   try {
     await requireModulo("entradas-fiscais");

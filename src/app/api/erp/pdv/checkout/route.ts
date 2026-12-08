@@ -4,6 +4,9 @@ import { getSession, requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { pdvCheckout, type PdvCheckoutInput } from "@/domains/sales/application/pdv-use-cases";
 
+// Finaliza venda do PDV (exige caixa aberto): produtos[] viram pedido com baixa de estoque e NFC-e/NF-e
+// (ou recibo se emitirFiscal=false); servicos[] emitem NFS-e; pagamentos[] entram no caixa; CREDIARIO/BOLETO
+// geram contas a receber (e boletos). Desconto acima do limite exige senhaAdmin; autorizarLimite so vale p/ modulo financeiro.
 export async function POST(request: Request) {
   try {
     await requireModulo("vendas");

@@ -5,7 +5,7 @@ import type { TenantScope } from "@/lib/auth/dev-session";
 import { scopedByTenantCompany } from "@/lib/auth/dev-session";
 import { createAuditLog } from "@/lib/audit/audit-service";
 import { finalidadeMovimentaEstoque } from "@/domains/fiscal/finalidade-entrada";
-import { ajustarEstoqueItem, DEPOSITO_PADRAO_ENTRADA } from "./estoque-ajuste";
+import { ajustarEstoqueItem, depositoDaEntrada } from "./estoque-ajuste";
 import { applyFinalidadeManual } from "./fiscal-entry-use-cases";
 
 /**
@@ -155,11 +155,7 @@ export async function reclassificarFinalidadeItem(
             "Este item não tem produto vinculado, então não dá para ajustar o estoque. Vincule um produto antes de reclassificar."
           );
         }
-        const deposito = await tx.deposito.findFirst({
-          where: { tenantId: scope.tenantId, empresaId: scope.empresaId, nome: DEPOSITO_PADRAO_ENTRADA },
-          select: { id: true }
-        });
-        if (!deposito) throw new ReclassificacaoError("Depósito padrão da entrada fiscal não encontrado.");
+        const deposito = await depositoDaEntrada(tx, scope, entrada.id);
 
         await ajustarEstoqueItem(tx, scope, {
           produtoId: item.produtoId,

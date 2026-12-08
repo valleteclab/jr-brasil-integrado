@@ -4,6 +4,9 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireAdmin } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Convida um colaborador para a empresa atual com um perfil de acesso. Corpo: nome, email, perfilId (obrigatórios).
+// Se o e-mail ainda não tem usuário, cria o login e devolve senhaTemporaria (o admin repassa; não envia e-mail).
+// Falha se já houver vínculo com o mesmo perfil. Restrito a admin; gera auditoria.
 export async function POST(request: Request) {
   try {
     await requireAdmin();

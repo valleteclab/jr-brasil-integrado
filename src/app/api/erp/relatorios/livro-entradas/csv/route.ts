@@ -10,6 +10,8 @@ function paramsFromUrl(request: Request): { mes?: number; ano?: number } {
   return { mes: Number.isFinite(mes) ? mes : undefined, ano: Number.isFinite(ano) ? ano : undefined };
 }
 
+// Baixa em CSV (separador ;) o Livro Registro de Entradas (modelo P1) da competência, agrupado por CFOP,
+// com valor contábil, base, imposto creditado, isentas e outras (mesma base do SPED Fiscal). Query: mes e ano.
 export async function GET(request: Request) {
   try {
     await requireModulo("relatorios");

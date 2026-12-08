@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { registrarMovimentoCaixa, CaixaError } from "@/domains/cashier/application/cashier-use-cases";
 
+// Lança sangria (retirada) ou suprimento (reforço de troco) em dinheiro no caixa aberto.
+// Corpo: tipo SANGRIA|SUPRIMENTO, valor > 0, descricao (motivo, mín. 3 caracteres).
+// Sangria não pode exceder o dinheiro esperado na gaveta; bloqueia lançamento duplicado em sequência.
 export async function POST(request: Request) {
   try {
     const sessao = await requireModulo("caixa");

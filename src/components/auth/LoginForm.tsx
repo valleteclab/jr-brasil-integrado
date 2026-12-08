@@ -3,7 +3,11 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function LoginForm() {
+/**
+ * `voltarPara`: rota interna para onde ir após o login (ex.: consentimento OAuth do MCP).
+ * Só aceita caminhos internos conhecidos — nunca URL externa (open redirect).
+ */
+export function LoginForm({ voltarPara }: { voltarPara?: string } = {}) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -35,7 +39,7 @@ export function LoginForm() {
         setCodigo("");
         return;
       }
-      router.replace(data.redirect || "/erp");
+      router.replace(voltarPara || data.redirect || "/erp");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível entrar.");
@@ -57,7 +61,7 @@ export function LoginForm() {
       });
       const data = (await res.json()) as { ok?: boolean; error?: string; redirect?: string };
       if (!res.ok) throw new Error(data.error || "Código inválido.");
-      router.replace(data.redirect || "/erp");
+      router.replace(voltarPara || data.redirect || "/erp");
       router.refresh();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Código inválido.";

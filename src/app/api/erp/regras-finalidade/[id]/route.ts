@@ -4,6 +4,8 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Atualiza regra De/Para de finalidade de entrada SUBSTITUINDO todos os campos (mesmo corpo do POST): omitidos voltam ao
+// padrao (ativo=true, prioridade=100, vigenciaInicio=hoje). Afeta a classificacao de itens nas proximas importacoes de NF-e.
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("regras-finalidade");
@@ -17,6 +19,7 @@ export async function PUT(request: Request, { params }: { params: { id: string }
   }
 }
 
+// Inativa a regra de finalidade (ativo=false); nao apaga. Deixa de valer nas proximas importacoes de NF-e de entrada.
 export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("regras-finalidade");

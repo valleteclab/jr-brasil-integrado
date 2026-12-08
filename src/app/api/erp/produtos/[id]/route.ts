@@ -5,6 +5,9 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Atualiza o produto SUBSTITUINDO o cadastro inteiro (mesmo formato do POST): campos omitidos voltam ao padrao, e
+// availableStock AJUSTA o saldo do deposito (gera movimento de estoque) - envie todos os campos atuais. Atualiza ficha
+// fiscal, aplicacoes, imagem e fornecedor. Valida SKU unico. Audita.
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("produtos");
@@ -19,6 +22,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
   }
 }
 
+// Arquiva o produto (ativo, compra, venda e e-commerce = false); nunca apaga o registro nem o historico. Sem corpo.
+// Registra auditoria.
 export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("produtos");

@@ -6,6 +6,8 @@ import { synthesizeKokoroSpeech } from "@/lib/tts/kokoro-client";
 
 const PREVIEW_TEXT = "Olá! Eu sou a assistente do sistema, criada pela Valleteclab. Esta é uma demonstração da minha voz.";
 
+// Gera um áudio MP3 de demonstração da voz do assistente via serviço TTS Kokoro. Corpo: voice (opcional).
+// Retorna audio/mpeg (não JSON); 503 se o serviço de voz estiver indisponível. Restrito a admin.
 export async function POST(request: Request) {
   try {
     await requireAdmin();

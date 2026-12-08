@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { createInventory } from "@/domains/stock/application/inventory-use-cases";
 
+// Abre um inventário de um depósito: cria um item para cada produto ativo com o saldo do sistema e o custo médio
+// fotografados. Corpo: depositoId, descricao opcional. O estoque só muda ao finalizar.
 export async function POST(request: Request) {
   try {
     await requireModulo("inventarios");

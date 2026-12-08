@@ -4,6 +4,8 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Lista as regras De/Para de finalidade de entrada (da empresa e globais do tenant), ativas primeiro e por prioridade.
+// Usadas para classificar itens de NF-e de entrada (REVENDA, USO_CONSUMO, IMOBILIZADO...).
 export async function GET() {
   try {
     await requireModulo("regras-finalidade");
@@ -17,6 +19,9 @@ export async function GET() {
   }
 }
 
+// Cria regra De/Para que define a finalidade de itens na importacao de NF-e de entrada. Obrigatorios: nome, finalidade
+// (REVENDA, USO_CONSUMO, IMOBILIZADO...) e ao menos um criterio: ncm (prefixo), cfopOrigem ou fornecedorId.
+// Opcionais: prioridade (100), ativo, vigenciaInicio, vigenciaFim. Recusa duplicada ativa.
 export async function POST(request: Request) {
   try {
     await requireModulo("regras-finalidade");

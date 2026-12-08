@@ -10,6 +10,8 @@ type RouteContext = {
   };
 };
 
+// Sugere por IA o produto do catalogo a vincular a cada item da entrada fiscal (itemId, produtoId,
+// confianca, motivo). Apenas retorna sugestoes; nao grava nada.
 export async function POST(_request: Request, context: RouteContext) {
   try {
     await requireModulo("entradas-fiscais");

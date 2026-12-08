@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { addPeca, removePeca } from "@/domains/service-order/application/service-order-use-cases";
 
+// Adiciona peca a OS. Corpo: produtoId, quantidade e precoUnitario (>0); aguardandoCompra=true marca peca a comprar.
+// Peca em estoque RESERVA o saldo no deposito da OS (baixa so no faturamento); recalcula totais. Bloqueado em OS FATURADA/CANCELADA.
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("os");
@@ -34,6 +36,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
   }
 }
 
+// Remove uma peca da OS. Corpo JSON: { pecaId }. Libera a reserva de estoque da peca e recalcula os totais.
+// Bloqueado em OS FATURADA/CANCELADA. Exclusao definitiva do item.
 export async function DELETE(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("os");

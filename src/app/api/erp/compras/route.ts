@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { createPurchaseOrder, PurchaseValidationError } from "@/domains/purchasing/application/purchase-use-cases";
 
+// Cria um pedido de compra em RASCUNHO (não mexe em estoque nem financeiro).
+// Corpo: fornecedorId, itens [{ produtoId, quantidade inteira, custoUnitario, fatorConversao?, unidadeCompra? }];
+// opcionais depositoId, frete, condicaoPagamento, observacoes, previsaoEm.
 export async function POST(request: Request) {
   try {
     await requireModulo("compras");

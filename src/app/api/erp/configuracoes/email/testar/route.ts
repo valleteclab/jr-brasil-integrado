@@ -7,6 +7,8 @@ import { getEmailRuntime, sendEmail } from "@/lib/email/smtp-client";
 /** Envia um e-mail de TESTE com a config SMTP salva (valida host/porta/senha de app). */
 export const dynamic = "force-dynamic";
 
+// Envia um e-mail real de teste com o SMTP salvo. Corpo opcional: destino (padrão: remetente/usuário SMTP).
+// Retorna 400 se o SMTP não estiver configurado ou o envio falhar.
 export async function POST(request: Request) {
   try {
     await requireModulo("configuracoes");

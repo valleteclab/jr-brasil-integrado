@@ -4,6 +4,8 @@ import { requireAdmin, requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { updateGasto, deleteGasto } from "@/domains/expenses/application/gasto-use-cases";
 
+// Revisa um gasto: atualiza estabelecimento, documento (CNPJ), categoria, data, valorTotal, formaPagamento, observacoes.
+// Se itens for enviado, substitui todos os itens do gasto. Não altera o financeiro.
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("gastos");

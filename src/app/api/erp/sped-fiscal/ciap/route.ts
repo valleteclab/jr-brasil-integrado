@@ -23,6 +23,9 @@ export async function GET() {
   }
 }
 
+// Cadastra manualmente um bem do ativo imobilizado no CIAP para credito de ICMS em parcelas (bloco G do
+// SPED). Corpo: descricao, valorIcms (> 0), imobilizadoEm (yyyy-mm-dd), parcelasTotal (1-48, padrao 48),
+// fornecedorNome, docNumero, chaveAcesso. Recusa descricao duplicada de bem ativo.
 export async function POST(request: Request) {
   try {
     const session = await requireModulo("sped-fiscal");

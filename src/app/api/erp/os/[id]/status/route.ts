@@ -7,6 +7,8 @@ import type { StatusOrdemServico } from "@prisma/client";
 
 const VALID: StatusOrdemServico[] = ["ABERTA", "EM_ANDAMENTO", "AGUARDANDO_PECAS", "FINALIZADA_NAO_FATURADA"];
 
+// Muda o status da OS. Corpo: { status } entre ABERTA, EM_ANDAMENTO, AGUARDANDO_PECAS, FINALIZADA_NAO_FATURADA,
+// respeitando as transicoes validas (ex.: ABERTA->EM_ANDAMENTO). Nao fatura nem cancela. Atualiza o painel da oficina.
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("os");

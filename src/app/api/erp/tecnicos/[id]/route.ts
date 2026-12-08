@@ -4,6 +4,8 @@ import { getSession, requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { TecnicoError, archiveTecnico, updateTecnico } from "@/domains/service-order/application/tecnico-use-cases";
 
+// Atualiza um técnico/mecânico; só os campos enviados mudam (nome, especialidade, telefone, custoHora, usuarioId, ativo).
+// usuarioId vincula um login da empresa (um usuário só pode ser um técnico). Gera auditoria.
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("tecnicos");
@@ -17,6 +19,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   }
 }
 
+// Inativa o técnico (ativo=false); não apaga nem altera as OS já atribuídas. Reversível via PATCH com ativo=true. Gera auditoria.
 export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("tecnicos");

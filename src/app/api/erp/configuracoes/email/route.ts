@@ -27,6 +27,8 @@ export async function GET() {
   }
 }
 
+// Salva a configuração SMTP da empresa usada para enviar e-mails do sistema. Corpo: ativo, host, porta (padrão 587), seguro,
+// usuario, senha (criptografada; vazia mantém a atual), remetenteNome, remetenteEmail. Restrito a admin.
 export async function POST(request: Request) {
   try {
     // Grava credenciais SMTP (segredo) — restrito a admin.

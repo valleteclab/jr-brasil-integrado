@@ -23,6 +23,8 @@ const num = (v: number) => v.toFixed(2).replace(".", ",");
 const pct = (v: number) => (v * 100).toFixed(2).replace(".", ",") + "%";
 const dia = (iso: string) => new Date(iso).toLocaleDateString("pt-BR");
 
+// Exporta em CSV (Excel pt-BR, separador ;) a apuracao do Lucro Presumido com memoria de calculo e notas.
+// Query: tipo=IRPJ_CSLL (periodo = trimestre 1-4) ou PIS_COFINS (periodo = mes 1-12), ano. periodo obrigatorio.
 export async function GET(request: Request) {
   try {
     await requireModulo("fiscal");

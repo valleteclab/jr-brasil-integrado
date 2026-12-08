@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { createSale } from "@/domains/sales/application/sale-use-cases";
 
+// Cria pedido de venda (RASCUNHO) e RESERVA o estoque. Corpo: itens[] { produtoId, quantidade, precoUnitario, desconto?,
+// tipoPreco? } e clienteId (opcional so em canal BALCAO/PDV). Opcionais: canal, depositoId, vendedorId, condicaoPagamento,
+// formaPagamento, desconto, frete, observacoes, reservarEstoque, statusInicial. Desconto acima do limite exige senhaAdmin.
 export async function POST(request: Request) {
   try {
     await requireModulo("vendas");

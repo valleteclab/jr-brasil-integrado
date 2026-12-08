@@ -4,6 +4,8 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Atualiza uma conta financeira (caixa/banco/cartão); só os campos enviados mudam. Valida chave Pix x tipoChavePix.
+// Alterar saldoInicial ajusta saldoAtual pela mesma diferença (preserva movimentos) e registra auditoria AJUSTE_SALDO_INICIAL.
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("configuracoes");
@@ -16,6 +18,7 @@ export async function PUT(request: Request, { params }: { params: { id: string }
   }
 }
 
+// Inativa (arquiva) a conta financeira: marca ativo=false, sem apagar saldo nem movimentos. Reversível via PUT com ativo=true. Gera auditoria.
 export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("configuracoes");

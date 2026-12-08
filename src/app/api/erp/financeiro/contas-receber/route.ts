@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { createReceivable, FinanceValidationError } from "@/domains/finance/application/finance-use-cases";
 
+// Cria uma conta a receber avulsa (origem MANUAL, status ABERTO) para um cliente da empresa.
+// Corpo: descricao, clienteId, valor > 0, vencimento (AAAA-MM-DD); opcionais classificacaoId, formaPagamento, numeroDocumento,
+// observacoes. Não emite boleto nem move saldo.
 export async function POST(request: Request) {
   try {
     await requireModulo("financeiro");

@@ -4,6 +4,9 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Processa (lanca) a entrada fiscal conferida: cria/atualiza produtos, da entrada no estoque com custo
+// medio, gera contas a pagar pelas parcelas e cria bens no CIAP para itens imobilizados. Corpo opcional:
+// installments (parcelas), custosExternos. So para status AGUARDANDO_CONFERENCIA/CONFERIDA; desfazer exige estorno.
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("entradas-fiscais");

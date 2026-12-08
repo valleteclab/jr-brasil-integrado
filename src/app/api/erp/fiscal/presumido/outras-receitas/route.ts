@@ -22,6 +22,8 @@ export async function GET(request: Request) {
   }
 }
 
+// Cria ou atualiza (com id) uma receita fora de nota fiscal que entra na base do Lucro Presumido. Corpo:
+// descricao, valor (> 0), competencia, tipo (FINANCEIRA, ALUGUEL, GANHO_CAPITAL, OUTRA), observacao.
 export async function POST(request: Request) {
   try {
     await requireModulo("fiscal");
@@ -36,6 +38,8 @@ export async function POST(request: Request) {
   }
 }
 
+// Exclui uma receita fora de nota do Lucro Presumido. Query: id. Irreversivel; altera a base de
+// apuracao do periodo (registrado em auditoria).
 export async function DELETE(request: Request) {
   try {
     await requireModulo("fiscal");

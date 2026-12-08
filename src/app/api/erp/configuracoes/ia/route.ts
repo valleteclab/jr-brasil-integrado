@@ -4,6 +4,7 @@ import { requireModulo, requireAdmin } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { getAiConfig, saveAiConfig } from "@/domains/ai/openrouter-service";
 
+// Retorna a configuração do assistente de IA (OpenRouter) da empresa: ativo, modelo, voz TTS, observações e final da chave (sem expor a chave).
 export async function GET() {
   try {
     await requireModulo("configuracoes");
@@ -17,6 +18,8 @@ export async function GET() {
   }
 }
 
+// Salva a configuração de IA (OpenRouter). Corpo: apiKey (obrigatória na 1ª vez; criptografada; vazia mantém), model
+// (padrão openai/gpt-4o-mini), enabled (omitido = desativa), notes, voice (voz TTS Kokoro). Restrito a admin.
 export async function PUT(request: Request) {
   try {
     // Grava a chave OpenRouter (segredo) — restrito a admin.

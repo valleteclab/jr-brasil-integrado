@@ -4,6 +4,8 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Assistente fiscal por IA: envia o rascunho da regra (mesmos campos do POST) ao modelo de IA configurado e devolve
+// { suggestion, warning } com campos sugeridos. Nao grava nada; revisar com o contador antes de salvar.
 export async function POST(request: Request) {
   try {
     await requireModulo("regras-tributarias");

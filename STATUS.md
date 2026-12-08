@@ -226,6 +226,10 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
 
 | Data | Commit | Status | Resumo |
 | --- | --- | --- | --- |
+| 2026-12-08 | 184b878 | Concluído | Agente operador vira modulo liberado por cliente pelo dono do SaaS: flag `Tenant.agenteOperadorHabilitado` (opt-in, desligada por padrao; toggle em /admin -> cliente -> Financeiro & Fiscal). Sem a flag: menu some, pagina bloqueada, rotas 403, ciclo e cron nao rodam (leitura fail-closed). Migration aditiva `20261209130000_agente_operador_modulo`. |
+| 2026-12-08 | 6e92c52 | Concluído | Agente operador (1a rotina: entrada de notas): importa sozinho as NF-e recebidas na distribuicao (XML completo ja salvo, so as destinadas a empresa) e lanca as de alta confianca (estoque + contas a pagar pelas duplicatas); o resto vira pendencia com o motivo. Painel em ERP -> Agente operador (ligar, teto por nota, data inicial, WhatsApp, rodar agora, desfazer = estorno), aviso no sino e resumo por WhatsApp. Cron `/api/cron/agente-operador` (CRON_SECRET). Migration aditiva `20261209120000_agente_operador`. Entrada fiscal (commit 9845f7b) usa o deposito padrao da empresa (antes fixo "Galpao LEM-1"/BA) e o estorno volta ao deposito em que lancou; perfil fiscal so aceita NCM da mesma posicao. |
+| 2026-12-08 | 4e43a2c | Concluído | OAuth 2.1 no MCP (descoberta RFC 9728/8414, registro dinamico RFC 7591, PKCE S256, refresh rotativo, revogacao, consentimento sobre o login do ERP, desconectar em Configuracoes -> IA) para conectar claude.ai e ChatGPT sem chave. Migration aditiva `20261208120000_oauth_mcp`. Comentarios nos 155 handlers do ERP sem descricao (commit e24f9a4, so comentarios). |
+| 2026-12-07 | 8c53bfb | Concluído | MCP opera o sistema inteiro: ferramentas erp_listar_operacoes/erp_consultar/erp_executar executam as proprias rotas /api/erp/** (249 rotas, ~310 operacoes: entradas, manifestacao, SPED, apuracoes, NF-e/NFC-e/NFS-e/MDF-e, financeiro, OFX, cadastros, configuracoes) com a sessao do usuario dono da chave. Migration aditiva `20261207120000_chave_api_agente_usuario`. Corrige o escopo MCP sem ambiente fiscal (empresa em producao via listas vazias). Guia: docs/MCP.md. |
 | 2026-12-08 | (dados) | Concluido | Correcao de dados Valleteclab nov/2026 (relatorio da contadora de 07/12), com o codigo real e transferencia de estoque: 15 itens revinculados (mini PCs para PRD-000044; carregador, fonte 90W, ferrolho, pinus, caixa e ARLA com produto proprio; bracadeira/brocas de uso e consumo desvinculadas; NF 36676 CFOP 5102->1102; NF 4051430 diesel 1553->1653), 5 itens de material de servico 1126->1128, NCM reposto em 7 produtos contaminados. Backup: /root/backups/correcao-valleteclab-nov-2026-12-08/ na VPS. Pendente do usuario: lancar as 17 NF-e recebidas e regerar o SPED de novembro. |
 | 2026-12-08 | A gerar | Em andamento | Revisao fiscal Valleteclab nov/2026: (1) SPED das entradas usa a origem da mercadoria do XML (antes sempre 0) e mantem CST 61 do combustivel monofasico (antes 90); (2) CFOP manual de entrada so aceita 1/2/3 (gravou-se 5102 numa entrada) e o gerador converte dado antigo com CFOP de saida, avisando; (3) o processamento nao sobrescreve mais o NCM do produto com NCM de outra posicao, e memoria fornecedor+codigo / SKU / sugestao de IA sao descartadas quando apontam para produto de outro tipo de mercadoria sem palavra em comum - quebra o ciclo que mandava tudo para CIMENTO/BRITA/AREIA. |
 | 2026-12-07 | A gerar | Em andamento | NF-e: descricao do produto acima de 120 caracteres era rejeitada (cStat 215, xProd MaxLength) - caso real Valleteclab nota 387, descricao de edital com 165. Agora xProd e cortado em ate 120 sem partir palavra e o texto completo vai em infAdProd (ate 500, impresso no DANFE), nos provedores SEFAZ direto e ACBr. Validado contra o XSD oficial. |
@@ -1310,3 +1314,170 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
 - Sem dependências novas, sem mudança de schema, sem migration.
 - Arquivos: `src/domains/finance/application/finance-use-cases.ts`, `src/app/api/erp/financeiro/contas-pagar/route.ts`, `src/components/erp/FinanceManager.tsx`, STATUS.
 - Commit/push: A gerar.
+
+## 2026-12-07 — MCP opera o sistema inteiro
+
+- **Pedido**: tudo o que é possível fazer no sistema deve ser possível fazer via MCP.
+- **Como**: em vez de ~300 ferramentas escritas à mão, o MCP ganhou três ferramentas genéricas que executam, em processo, as **mesmas rotas `/api/erp/**`** das telas:
+  - `erp_listar_operacoes`: catálogo com busca;
+  - `erp_consultar`: GET;
+  - `erp_executar`: escrita, com `confirmar=true` obrigatório.
+- **Sessão do agente**: a sessão é a do **usuário que criou a chave**. Fica num `AsyncLocalStorage` (`src/lib/auth/agent-context.ts`) que `getSession()` consulta antes do cookie. Valem as mesmas regras da tela: módulo, perfil admin, plano da conta, isolamento tenant/empresa e validações. Nenhuma regra de negócio foi duplicada.
+- **Catálogo gerado** (`npm run mcp:catalogo`, `scripts/gerar-catalogo-mcp.ts`): usa o compilador do TypeScript e extrai de cada handler:
+  - descrição (comentário);
+  - `requireModulo` / `requireAdmin`;
+  - query (`searchParams.get`);
+  - campos do corpo, pelo tipo real do caso de uso;
+  - campos multipart;
+  - funções de domínio chamadas.
+
+  Resultado: 249 rotas e 312 operações. 155 operações ainda não têm comentário no handler (a IA usa a rota e as funções chamadas). Comentar os handlers melhora a descrição.
+- **Fora do MCP**:
+  - `assistente` (o chat de IA);
+  - `realtime` (SSE);
+  - `qz` (impressora);
+  - `configuracoes/agente` (uma chave não cria chave nem autoriza telefone).
+- **Schema**: `ChaveApiAgente.usuarioId` (nullable). Migration aditiva `20261207120000_chave_api_agente_usuario`, aplicada no start pelo entrypoint. Chaves antigas, sem usuário, continuam só com as ferramentas curadas; o usuário gera uma chave nova de Gestor. Chave de Vendedor também fica só com as curadas.
+- **Auditoria**: cada escrita via MCP grava `Auditoria` com entidade `MCP`, ação `MCP_<MÉTODO>`, rota e status (sem o corpo, que pode ter certificado).
+- **Correção de defeito antigo**: a chave MCP montava o escopo **sem o ambiente fiscal**, e as consultas filtram por ele. Uma empresa em PRODUÇÃO via listas vazias nas ferramentas curadas. Agora o ambiente é carregado como no chat web, no WhatsApp e no Telegram.
+- **Protocolo**: negocia `2025-06-18`/`2025-03-26`/`2024-11-05`, envia `instructions` e `annotations` (somente leitura × destrutiva).
+- **Validação** (local, Postgres 16 com seed):
+  - `npm run test:mcp` passou. Cobre catálogo em dia, roteamento, GET, POST com confirmação e auditoria, rota com `[id]`, chave sem usuário, chave de vendedor, 403 por módulo e usuário inativo.
+  - Teste HTTP no build de produção (`next start`) passou: listar, consultar configuração fiscal, baixar CSV, cadastrar fornecedor e **upload multipart de OFX**.
+  - `npx tsc --noEmit` sem erros; `npm run lint` só com os 2 avisos antigos; `npm run build` ok.
+- **Não testado**: emissão/cancelamento reais na SEFAZ e na Prefeitura via MCP (dependem de certificado e credenciais). O caminho é o mesmo das telas.
+- **Pendente**: resolvido em 2026-12-08 (OAuth e comentários dos handlers; ver a seção abaixo).
+- **Arquivos**:
+  - `src/mcp/{server,erp-ops,erp-catalog-types,erp-catalog.generated,auth}.ts`;
+  - `src/lib/auth/{agent-context,session}.ts`;
+  - `src/app/api/erp/configuracoes/agente/chaves/route.ts`;
+  - `src/components/erp/AgentApiKeys.tsx`;
+  - `prisma/schema.prisma` + migration;
+  - `scripts/{gerar-catalogo-mcp,test-mcp-erp}.ts`;
+  - `package.json` (scripts `mcp:catalogo`, `test:mcp`);
+  - `docs/MCP.md`, README, AGENTS, STATUS.
+- Commit/push: `8c53bfb` no branch `claude/relaxed-sagan-gi3y9u` (ainda não está em `main`).
+
+## 2026-12-08 — OAuth no MCP e descrição de todas as operações
+
+- **OAuth 2.1** (spec MCP Authorization), para o claude.ai e o ChatGPT conectarem com o login do próprio usuário, sem chave:
+  - descoberta: `/.well-known/oauth-protected-resource` e `/.well-known/oauth-authorization-server` (também com sufixo de caminho); o 401 do MCP traz `WWW-Authenticate` com `resource_metadata`;
+  - registro dinâmico em `/api/oauth/registrar` (redirect só https, ou http em localhost);
+  - consentimento em `/oauth/autorizar`, sobre o login normal (2FA incluso); o login ganhou `?voltar=` restrito a `/oauth/autorizar` (sem open redirect);
+  - decisão em `/api/oauth/autorizar` (cookie SameSite=strict = proteção CSRF; `X-Frame-Options: DENY` + `frame-ancestors 'none'` contra clickjacking);
+  - código de 10 min, uso único, PKCE S256 obrigatório (plain recusado), `iss` no retorno (RFC 9207);
+  - token em `/api/oauth/token`: access de 1h e refresh de 30 dias, rotativo;
+  - revogação RFC 7009 em `/api/oauth/revogar`.
+- **Modelos** (migration aditiva `20261208120000_oauth_mcp`): `OAuthCliente` (global, sem tenant), `OAuthCodigo` e `OAuthToken` (tenant/empresa/usuário). Só hashes. Faxina automática: códigos vencidos há mais de 1 dia e clientes nunca autorizados em 7 dias.
+- **Token = o usuário que autorizou**, na empresa ativa no consentimento. O MCP trata o token como chave GESTOR vinculada ao usuário: sistema completo, permissões revalidadas a cada chamada. Na auditoria, `entidadeId` = `oauth:<id>`.
+- **Gestão**: Configurações → IA → "Aplicativos conectados" (lista + desconectar). Rotas `configuracoes/agente/oauth` (fora do MCP). O admin desconecta qualquer conexão; os demais usuários, só as próprias. A desconexão fica na auditoria.
+- **URL pública**: `ERP_BASE` → `APP_URL` → `NEXT_PUBLIC_APP_URL` → cabeçalhos do proxy. O stack de produção já define `ERP_BASE=https://erp.sisgov.app.br`.
+- **Descrições**: os 155 handlers do ERP sem comentário foram comentados (commit `e24f9a4`, +335 linhas, só comentários, conferido por diff). O catálogo agora tem descrição para as 312 operações.
+- **Validação**:
+  - `npm run test:mcp-oauth` passou: metadados, registro, redirect não registrado, PKCE, código reusado, cliente errado, refresh reusado, revogação, cliente confidencial e usuário desativado;
+  - `npm run test:mcp` passou;
+  - HTTP no build de produção passou: 401 com descoberta → registro → consentimento sem login redireciona ao login → login → tela de consentimento (com anti-iframe) → código → token → `erp_consultar` com o token → conexão listada;
+  - tsc ok, lint (2 avisos antigos), build ok.
+- **Não testado**: conexão real a partir do claude.ai/ChatGPT. Depende do deploy em `erp.sisgov.app.br`.
+- **Pendente**: limite de taxa no registro dinâmico e no endpoint de token (hoje sem rate limit).
+- **Achados ao ler as rotas** (só registrados, NÃO corrigidos; decidir prioridade):
+  - **Isolamento/permissão:**
+    - `createPayable` (contas a pagar) não confere se `fornecedorId`/`classificacaoId`/`contaBancariaId` pertencem ao tenant/empresa; `createReceivable` não confere `classificacaoId`;
+    - `GET /api/erp/vendedores` sem `requireModulo` (expõe e-mail e comissão a qualquer logado);
+    - `POST inventarios/[id]/cancelar` sem `requireModulo`;
+    - `certificado-nacional` POST exige só o módulo `fiscal`, enquanto `certificado` exige admin;
+    - `fiscal/onboarding` grava token CSC só com o módulo `configuracoes`;
+    - `enviarEvento` do MDF-e busca a empresa sem `tenantId`;
+    - `listUsuariosDaEmpresa` filtra sem `tenantId`;
+    - `regras-finalidade/[id]` edita regras globais (sem empresa) do tenant.
+  - **Fiscal:**
+    - rejeição de cancelamento/CC-e é gravada e depois desfeita pelo rollback da transação (o motivo da SEFAZ se perde);
+    - `syncNotaFiscalStatus` marca CANCELADA sem o estorno da venda;
+    - MDF-e numera por max+1 contando rejeitados e não checa o prazo de 24h no cancelamento;
+    - ~~`processFiscalEntry` lança no depósito fixo "Galpão LEM-1" (BA) e sobrescreve NCM/CEST do produto~~ (corrigido em 2026-12-08, ver "Agente operador");
+    - outras receitas do presumido podem ser alteradas em período fechado;
+    - distribuição de NFS-e usa o ambiente de emissão, e a de NF-e sempre produção.
+  - **Atualização parcial apaga dados** (PUT/POST que substituem tudo):
+    - `configuracoes/empresa`;
+    - `fiscal/configuracao` (omitir `active` desativa);
+    - `sped-fiscal/configuracao`;
+    - `configuracoes/ia` (omitir `enabled` desliga);
+    - `produtos/[id]` (omitir `availableStock` zera o estoque e gera ajuste).
+
+    Pelo MCP a IA tende a mandar só o campo alterado; os comentários das rotas avisam, mas o ideal é aceitar atualização parcial.
+  - **Vendas/OS:**
+    - `clientes` POST aceita `status` e pula a aprovação;
+    - não há rota para desbloquear cliente, e BLOQUEADO não impede venda;
+    - `orcamentos/[id]/converter` não checa vencimento;
+    - `os/[id]/status` não permite CANCELADA;
+    - `os/[id]/faturar` descarta as opções de ISS;
+    - cancelar venda com conta PARCIAL cancela sem registrar devolução.
+  - **Menores:**
+    - `perfis` POST sem `permissoes` dá 500;
+    - texto com encoding quebrado em `downloadDistributedNfeDocument`;
+    - estoque ajuste/transferência e finalizar inventário sem `usuarioId`.
+- **Arquivos**:
+  - `src/mcp/oauth.ts`;
+  - `src/mcp/auth.ts`;
+  - `src/app/api/mcp/[transport]/route.ts`;
+  - `src/app/.well-known/**`;
+  - `src/app/api/oauth/**`;
+  - `src/app/oauth/autorizar/page.tsx`;
+  - `src/app/login/page.tsx`;
+  - `src/components/auth/LoginForm.tsx`;
+  - `src/app/api/erp/configuracoes/agente/oauth/**`;
+  - `src/components/erp/AgentApiKeys.tsx`;
+  - `next.config.mjs` (cabeçalhos anti-iframe);
+  - `prisma/schema.prisma` + migration;
+  - `scripts/test-mcp-oauth.ts`;
+  - `package.json`;
+  - `docs/MCP.md`, README, STATUS.
+- Commit/push: `4e43a2c` (comentários em `e24f9a4`), branch `claude/relaxed-sagan-gi3y9u`, PR #37.
+
+## 2026-12-08 — Agente operador (entrada de notas automática)
+
+Pedido do usuário: um agente dentro do sistema que faça sozinho as operações manuais (dar entrada na nota, lançar, vincular com pagamento, SPED), **comunicando** o que fez. Decisões do usuário: primeira rotina = entrada de notas; autonomia = automático já (só com alta confiança, o resto vira pendência); aviso = painel no ERP + WhatsApp.
+
+- **Como funciona (rotina `ENTRADA_NOTAS`)**, a cada ciclo e por empresa com o agente ligado:
+  1. pega os documentos da distribuição DF-e com XML completo já salvo (`resumo=false`, sem evento, `LISTADO`, emitidos a partir de "considerar notas desde"), até 20 por ciclo;
+  2. importa só do XML salvo (`importDistributedNfeFromStoredXml`: não fala com a SEFAZ nem exige certificado; recusa NF-e cujo `<dest>` não é o CNPJ da empresa, ex.: transporte);
+  3. avalia com `avaliarEntradaParaLancamento` (regras puras em `src/domains/agente-operador/entrada-notas-regras.ts`). Lança sozinho só se:
+     - todo item que movimenta estoque está vinculado com confiança ≥ 90 e sem "revisar" (memória fornecedor+código ou GTIN) e tem NCM;
+     - a finalidade de todo item veio do cadastro do produto, de regra De/Para ou foi manual (heurística e IA não bastam);
+     - finalidade é revenda, uso/consumo, industrialização, material de serviço ou combustível (devolução, transferência, retorno, bonificação e imobilizado ficam para uma pessoa);
+     - a nota não é devolução (CFOP x201/x202/x410/x411);
+     - as duplicatas do XML existem, têm vencimento e fecham com o total;
+     - o total está dentro do teto por nota (se configurado);
+  4. lança com o mesmo `processFiscalEntry` da tela (estoque, custo médio, contas a pagar) e audita `AGENTE_OPERADOR_LANCOU`;
+  5. caso contrário, deixa a entrada em conferência e registra uma PENDÊNCIA com todos os motivos.
+- **Nunca cria produto novo** (o lançamento criaria produto para item sem vínculo, e isso exige preço de venda): item desconhecido = pendência.
+- **Cada documento é tratado uma vez**: se a pessoa exclui a entrada (a exclusão devolve o documento para "Notas recebidas"), o agente não reimporta.
+- **Pendências fecham sozinhas** quando a pessoa lança, estorna ou exclui a nota pela tela normal.
+- **Comunicação**: atividade no painel; notificação no sino para quem tem o módulo `entradas-fiscais`; resumo por WhatsApp (provedor configurado da empresa) para o telefone informado. Só atividades novas são avisadas.
+- **Painel** `/erp/agente-operador` (menu Suprimentos → Agente operador): ligar/desligar (só admin), teto por nota, data inicial (ao ligar sem data: 7 dias atrás), WhatsApp, "Rodar agora", lista de pendências/atividades com "Abrir", "Desfazer" (estorna a entrada pelo `reverseFiscalEntry`; vale a regra do estorno, ex.: conta já baixada impede) e "Resolvido/Descartar".
+- **Rotas**:
+  - `GET/PUT /api/erp/agente-operador` (PUT só admin), `POST /api/erp/agente-operador/executar`, `POST /api/erp/agente-operador/atividades/[id]` (`desfazer`/`resolver`/`descartar`). Entram no catálogo do MCP (catálogo regenerado);
+  - `GET|POST /api/cron/agente-operador` com `CRON_SECRET` (header `x-cron-secret` ou `?secret=`).
+- **Modelos** (migration aditiva `20261209120000_agente_operador`): `AgenteOperadorConfig` (uma linha por empresa) e `AgenteOperadorAtividade` (EXECUTADO/PENDENCIA/ERRO/DESFEITO, `@@unique([empresaId, chave])` para não duplicar).
+- **Correções de pré-requisito na entrada fiscal**:
+  - o lançamento usa o depósito padrão da empresa (`Deposito.padrao`, via `getDefaultDeposito`; sem nenhum, cria/usa o "Galpão LEM-1 · Estoque geral" de antes, então empresas existentes não mudam);
+  - estorno, reclassificação de finalidade e troca de vínculo usam o depósito em que a própria entrada lançou (`depositoDaEntrada`), não mais o nome fixo;
+  - o perfil fiscal do produto (`ProdutoFiscal`) segue a mesma regra do cadastro: NCM do XML só substitui se estiver vazio ou for da mesma posição.
+- **Validação**:
+  - `npm run test:agente-operador` passou: 13 casos de regra; com banco, três NF-e na distribuição (lança, pendência, destinatário errado), ciclo repetido sem duplicar, desfazer (estoque volta), pendência fechada ao excluir a nota, não reimporta, isolamento por tenant. Cria e remove os próprios dados;
+  - `npm run test:mcp` passou; tsc ok; lint (2 avisos antigos); build ok;
+  - HTTP no build de produção: painel 200, GET/PUT/executar/ações, 401 sem sessão e sem segredo do cron, validação do telefone.
+- **Módulo por cliente** (pedido do usuário depois do primeiro commit): o agente é liberado pelo dono do SaaS em `/admin` → cliente → "Agente operador" (flag `Tenant.agenteOperadorHabilitado`, opt-in, desligada por padrão; migration aditiva `20261209130000_agente_operador_modulo`). Sem a flag:
+  - o item some do menu (`HREF_FLAG`) e a página mostra "Agente operador indisponível";
+  - as rotas `/api/erp/agente-operador/**` respondem 403;
+  - `executarCicloEmpresa` e o cron não rodam para o cliente, mesmo com o agente ligado no painel (a configuração fica guardada).
+  A leitura dessa flag é fail-closed (diferente das outras flags, que são fail-open), porque o agente age sozinho. Como SPED e loja, a troca de plano aplica o preset e desliga a flag.
+- **Para ativar em produção**:
+  1. deploy (migrations aditivas rodam no start);
+  2. no crontab da VPS, chamar `/api/cron/agente-operador` logo depois do `/api/cron/distribuicao` (ex.: a cada hora, 10 minutos depois), com o mesmo `CRON_SECRET`;
+  3. dono do SaaS libera o módulo para o cliente em `/admin`;
+  4. admin do cliente liga em ERP → Agente operador.
+- **Não testado**: envio real do WhatsApp e notas reais da SEFAZ (depende de produção).
+- **Próximas rotinas sugeridas** (não feitas): conciliar contas a pagar com o extrato OFX ("vincular nota com pagamento"), gerar o SPED do mês e avisar, sugerir vínculo por IA nas pendências.
+- **Arquivos**: `src/domains/agente-operador/*`, `src/app/api/erp/agente-operador/**`, `src/app/api/cron/agente-operador/route.ts`, `src/app/erp/agente-operador/page.tsx`, `src/components/erp/AgenteOperadorPainel.tsx`, `src/components/erp/ErpShell.tsx`, `src/lib/services/nfe-distribution.ts`, `src/domains/products/application/{fiscal-entry-use-cases,estoque-ajuste,reclassificar-finalidade-use-cases}.ts`, `scripts/test-agente-operador.ts`, `prisma/schema.prisma`, migration.
+- Commit/push: `9845f7b` (depósito/NCM) e `6e92c52` (agente), no branch da PR #37.

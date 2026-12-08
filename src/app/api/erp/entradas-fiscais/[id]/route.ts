@@ -10,6 +10,8 @@ type RouteContext = {
   };
 };
 
+// Detalha uma entrada fiscal (NF-e de entrada) para conferencia: fornecedor, itens com impostos e
+// vinculos de produto, parcelas e totais.
 export async function GET(_request: Request, context: RouteContext) {
   try {
     await requireModulo("entradas-fiscais");
@@ -23,6 +25,9 @@ export async function GET(_request: Request, context: RouteContext) {
   }
 }
 
+// Exclui uma entrada fiscal ainda nao processada, com itens, parcelas, contas a pagar e o XML importado;
+// remove tambem produtos criados automaticamente por ela que nao tenham outro uso. Entrada ja
+// processada (ESTOQUE_PROCESSADO) precisa ser estornada antes. Irreversivel.
 export async function DELETE(_request: Request, context: RouteContext) {
   try {
     await requireModulo("entradas-fiscais");

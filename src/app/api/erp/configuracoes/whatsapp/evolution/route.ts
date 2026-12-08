@@ -20,6 +20,7 @@ type Acao = "conectar" | "desconectar" | "remover";
 const NAO_PROVISIONADO = { status: "nao_provisionado", qrCode: null };
 const SEM_CACHE = { headers: { "Cache-Control": "no-store" } };
 
+// Consulta o estado da conexão do XERP WhatsApp (Evolution) da empresa: indisponivel, nao_provisionado, connecting, disconnected ou connected.
 export async function GET() {
   try {
     await requireModulo("configuracoes");
@@ -33,6 +34,8 @@ export async function GET() {
   }
 }
 
+// Gerencia a conexão XERP WhatsApp (Evolution). Corpo: acao = conectar (cria a instância na 1ª vez e devolve QR Code),
+// desconectar (logout do número) ou remover (apaga a instância no servidor e o vínculo; irreversível). Restrito a admin; exige mesma origem.
 export async function POST(request: Request) {
   try {
     const user = await requireAdmin();

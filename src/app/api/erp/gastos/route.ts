@@ -7,6 +7,8 @@ import { criarGastoManual } from "@/domains/expenses/application/gasto-use-cases
 
 export const dynamic = "force-dynamic";
 
+// Lista os gastos (cupons/notas lidos pela IA e lançamentos manuais) dos últimos 90 dias, com itens, categoria,
+// valor, origem, status e confiança da IA.
 export async function GET() {
   try {
     await requireModulo("gastos");
@@ -16,6 +18,9 @@ export async function GET() {
   }
 }
 
+// Registra um gasto manual já CONFIRMADO (exige o módulo de gastos liberado para a empresa).
+// Corpo: estabelecimento, valorTotal > 0, categoria; opcionais documento, data, formaPagamento, observacoes,
+// itens [{ descricao, quantidade, valor }]. Não cria conta a pagar.
 export async function POST(request: Request) {
   try {
     await requireModulo("gastos");

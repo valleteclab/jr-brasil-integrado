@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { invoiceSale } from "@/domains/sales/application/sale-use-cases";
 
+// Emite a nota fiscal do pedido AGUARDANDO_NOTA e, se autorizada, marca o pedido ENVIADO e vincula as contas a receber.
+// Corpo opcional: { modelo: "NFE" | "NFCE" } (padrao NFE; NF-e exige cliente com endereco completo). Falha se ja houver
+// nota autorizada. Emissao na SEFAZ e irreversivel.
 export async function POST(
   request: Request,
   { params }: { params: { id: string } }
