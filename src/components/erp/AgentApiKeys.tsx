@@ -13,6 +13,15 @@ type Chave = {
   usuario: { nome: string } | null;
 };
 
+/** Aplicativo conectado por login OAuth (claude.ai, ChatGPT…). */
+type Conexao = {
+  id: string;
+  criadoEm: string;
+  ultimoUsoEm: string | null;
+  cliente: { nome: string };
+  usuario: { nome: string };
+};
+
 /**
  * Gerencia as chaves de API do agente/MCP da empresa. A chave em claro só aparece
  * no momento da criação (não é recuperável depois) — o usuário copia e guarda.
@@ -24,6 +33,8 @@ export function AgentApiKeys() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [novaChave, setNovaChave] = useState<string | null>(null);
+  const [conexoes, setConexoes] = useState<Conexao[]>([]);
+  const [origem, setOrigem] = useState("");
 
   async function carregar() {
     try {
@@ -34,7 +45,37 @@ export function AgentApiKeys() {
       /* silencioso */
     }
   }
-  useEffect(() => { void carregar(); }, []);
+  async function carregarConexoes() {
+    try {
+      const res = await fetch("/api/erp/configuracoes/agente/oauth");
+      const data = (await res.json()) as { conexoes?: Conexao[] };
+      if (res.ok && data.conexoes) setConexoes(data.conexoes);
+    } catch {
+      /* silencioso */
+    }
+  }
+  useEffect(() => {
+    setOrigem(window.location.origin);
+    void carregar();
+    void carregarConexoes();
+  }, []);
+
+  async function desconectar(id: string) {
+    if (!window.confirm("Desconectar este aplicativo? Ele perde o acesso ao ERP na hora.")) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/erp/configuracoes/agente/oauth/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = (await res.json()) as { error?: string };
+        throw new Error(data.error || "Não foi possível desconectar.");
+      }
+      await carregarConexoes();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível desconectar.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function criar() {
     setError("");
@@ -124,6 +165,35 @@ export function AgentApiKeys() {
                     <td>{c.ultimoUsoEm ? new Date(c.ultimoUsoEm).toLocaleString("pt-BR") : "—"}</td>
                     <td className="actions">
                       {c.ativo && <button type="button" className="btn-erp danger xs" disabled={busy} onClick={() => revogar(c.id)}>Revogar</button>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <h4 style={{ margin: "20px 0 6px", fontSize: 14 }}>Aplicativos conectados</h4>
+        <p style={{ fontSize: 12.5, color: "var(--erp-mute)", margin: "0 0 8px" }}>
+          No claude.ai ou no ChatGPT, adicione um conector personalizado com o endereço
+          <span className="mono"> {origem}/api/mcp/http</span> e
+          entre com seu usuário quando pedido. O aplicativo opera com as suas permissões.
+        </p>
+        {conexoes.length === 0 ? (
+          <p style={{ fontSize: 12.5, color: "var(--erp-mute)", margin: 0 }}>Nenhum aplicativo conectado.</p>
+        ) : (
+          <div className="erp-table-wrap solo" style={{ border: 0, borderRadius: 0 }}>
+            <table className="erp-table">
+              <thead><tr><th>Aplicativo</th><th>Autorizado por</th><th>Desde</th><th>Último uso</th><th className="actions" /></tr></thead>
+              <tbody>
+                {conexoes.map((c) => (
+                  <tr key={c.id}>
+                    <td>{c.cliente.nome}</td>
+                    <td>{c.usuario.nome}</td>
+                    <td>{new Date(c.criadoEm).toLocaleDateString("pt-BR")}</td>
+                    <td>{c.ultimoUsoEm ? new Date(c.ultimoUsoEm).toLocaleString("pt-BR") : "—"}</td>
+                    <td className="actions">
+                      <button type="button" className="btn-erp danger xs" disabled={busy} onClick={() => desconectar(c.id)}>Desconectar</button>
                     </td>
                   </tr>
                 ))}

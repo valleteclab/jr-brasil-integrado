@@ -55,9 +55,10 @@ npm run dev
 ## MCP — operar o ERP por IA
 
 Claude e outros clientes MCP operam o sistema inteiro: entradas, SPED, NF-e/NFC-e/NFS-e,
-financeiro, cadastros e configurações. Endpoint: `/api/mcp/http`, com uma chave de Gestor
-gerada em Configurações → IA. Como conectar, segurança e manutenção do catálogo:
-`docs/MCP.md`.
+financeiro, cadastros e configurações. Endpoint: `/api/mcp/http`. O claude.ai e o
+ChatGPT conectam com login OAuth do próprio usuário; Claude Code e Desktop podem usar uma
+chave de Gestor gerada em Configurações → IA. Como conectar, segurança e manutenção do
+catálogo: `docs/MCP.md`.
 
 ## WhatsApp comercial próprio
 

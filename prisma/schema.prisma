@@ -388,6 +388,7 @@ model Tenant {
   configEmail              ConfiguracaoEmail[]
   criadoEm                 DateTime                 @default(now())
   atualizadoEm             DateTime                 @updatedAt
+  oauthTokens  OAuthToken[]
 }
 
 model Empresa {
@@ -510,6 +511,7 @@ model Empresa {
 
   @@unique([tenantId, cnpj])
   @@index([tenantId])
+  oauthTokens  OAuthToken[]
 }
 
 // Tipo de negócio da empresa (cliente do ERP). Define o modo de PDV recomendado e quais
@@ -1222,6 +1224,7 @@ model Usuario {
   senhaAtualizadaEm DateTime?
   criadoEm          DateTime         @default(now())
   atualizadoEm      DateTime         @updatedAt
+  oauthTokens       OAuthToken[]
 }
 
 /// Desafio 2FA pendente: código de 6 dígitos (hash) enviado por WhatsApp, validade curta.
@@ -3668,6 +3671,66 @@ model ChaveApiAgente {
   atualizadoEm DateTime  @updatedAt
 
   @@index([tenantId, empresaId])
+}
+
+/// Cliente OAuth do MCP (ex.: claude.ai, ChatGPT), criado por Dynamic Client Registration
+/// (RFC 7591). Global da plataforma: não pertence a tenant — o vínculo com empresa/usuário
+/// nasce só quando um usuário autoriza (OAuthToken).
+model OAuthCliente {
+  id            String       @id @default(cuid())
+  /// client_id público entregue ao cliente.
+  clientId      String       @unique
+  /// Hash do client_secret (null = cliente público, só PKCE).
+  secretHash    String?
+  nome          String
+  redirectUris  String[]
+  criadoEm      DateTime     @default(now())
+  codigos       OAuthCodigo[]
+  tokens        OAuthToken[]
+}
+
+/// Código de autorização (uso único, 10 min), amarrado a PKCE S256 e ao redirect_uri.
+model OAuthCodigo {
+  id             String       @id @default(cuid())
+  codigoHash     String       @unique
+  clienteId      String
+  cliente        OAuthCliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  tenantId       String
+  empresaId      String
+  usuarioId      String
+  redirectUri    String
+  codeChallenge  String
+  recurso        String?
+  expiraEm       DateTime
+  usadoEm        DateTime?
+  criadoEm       DateTime     @default(now())
+
+  @@index([tenantId, empresaId])
+}
+
+/// Autorização concedida por um usuário a um cliente OAuth numa empresa. Guarda o par
+/// access/refresh vigente (só hashes); o refresh é rotativo. Revogar = revogadoEm.
+model OAuthToken {
+  id               String       @id @default(cuid())
+  clienteId        String
+  cliente          OAuthCliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  tenantId         String
+  empresaId        String
+  usuarioId        String
+  tenant           Tenant       @relation(fields: [tenantId], references: [id])
+  empresa          Empresa      @relation(fields: [empresaId], references: [id])
+  usuario          Usuario      @relation(fields: [usuarioId], references: [id])
+  accessHash       String       @unique
+  accessExpiraEm   DateTime
+  refreshHash      String       @unique
+  refreshExpiraEm  DateTime
+  revogadoEm       DateTime?
+  ultimoUsoEm      DateTime?
+  criadoEm         DateTime     @default(now())
+  atualizadoEm     DateTime     @updatedAt
+
+  @@index([tenantId, empresaId])
+  @@index([usuarioId])
 }
 
 model AgenteTelefone {

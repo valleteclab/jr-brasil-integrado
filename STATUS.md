@@ -226,6 +226,7 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
 
 | Data | Commit | Status | Resumo |
 | --- | --- | --- | --- |
+| 2026-12-08 | A gerar | Concluído | OAuth 2.1 no MCP (descoberta RFC 9728/8414, registro dinamico RFC 7591, PKCE S256, refresh rotativo, revogacao, consentimento sobre o login do ERP, desconectar em Configuracoes -> IA) para conectar claude.ai e ChatGPT sem chave. Migration aditiva `20261208120000_oauth_mcp`. Comentarios nos 155 handlers do ERP sem descricao (commit e24f9a4, so comentarios). |
 | 2026-12-07 | 8c53bfb | Concluído | MCP opera o sistema inteiro: ferramentas erp_listar_operacoes/erp_consultar/erp_executar executam as proprias rotas /api/erp/** (249 rotas, ~310 operacoes: entradas, manifestacao, SPED, apuracoes, NF-e/NFC-e/NFS-e/MDF-e, financeiro, OFX, cadastros, configuracoes) com a sessao do usuario dono da chave. Migration aditiva `20261207120000_chave_api_agente_usuario`. Corrige o escopo MCP sem ambiente fiscal (empresa em producao via listas vazias). Guia: docs/MCP.md. |
 | 2026-11-27 | A gerar | Em andamento | NFS-e recebidas paradas desde 29/10 em TODAS as empresas: desde 03/11/2026 o ADN exige o parametro cnpjConsulta em GET /contribuintes/DFe/{nsu} (sem ele: HTTP 400 REJEICAO, TipoConsulta InscricaoCertificado, Erros vazio). Corrigido enviando o CNPJ da empresa; o erro agora sai com codigo HTTP e motivo no log do cron em vez de so 'ERRO'. |
 | 2026-11-06 | (dados) | Concluido | Correcao FISCAL de dados em producao, Valleteclab out/2026, a pedido do usuario: 31 itens orfaos ganharam produto proprio (memoria fornecedor+codigo reapontada, 0 ainda no CIMENTO) e 35 itens passaram de MATERIAL_SERVICO_ICMS/1126 para MATERIAL_SERVICO_ISS/1128 (credito de ICMS do mes zerado). Rodado com o codigo real (updateFiscalEntryItemLinks com correcaoFiscal), nao SQL manual. Estoque nao alterado (acerto por inventario pendente). Backup antes: /root/backups/correcao-valleteclab-2026-11-06/ na VPS. Auditoria: acao CORRECAO_FISCAL_NOVO_PRODUTO. |
@@ -1340,9 +1341,7 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
   - Teste HTTP no build de produção (`next start`) passou: listar, consultar configuração fiscal, baixar CSV, cadastrar fornecedor e **upload multipart de OFX**.
   - `npx tsc --noEmit` sem erros; `npm run lint` só com os 2 avisos antigos; `npm run build` ok.
 - **Não testado**: emissão/cancelamento reais na SEFAZ e na Prefeitura via MCP (dependem de certificado e credenciais). O caminho é o mesmo das telas.
-- **Pendente**:
-  - OAuth no endpoint MCP, para conectar direto no claude.ai e no ChatGPT, que não aceitam chave em cabeçalho;
-  - comentar os handlers sem descrição.
+- **Pendente**: resolvido em 2026-12-08 (OAuth e comentários dos handlers; ver a seção abaixo).
 - **Arquivos**:
   - `src/mcp/{server,erp-ops,erp-catalog-types,erp-catalog.generated,auth}.ts`;
   - `src/lib/auth/{agent-context,session}.ts`;
@@ -1353,3 +1352,79 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
   - `package.json` (scripts `mcp:catalogo`, `test:mcp`);
   - `docs/MCP.md`, README, AGENTS, STATUS.
 - Commit/push: `8c53bfb` no branch `claude/relaxed-sagan-gi3y9u` (ainda não está em `main`).
+
+## 2026-12-08 — OAuth no MCP e descrição de todas as operações
+
+- **OAuth 2.1** (spec MCP Authorization), para o claude.ai e o ChatGPT conectarem com o login do próprio usuário, sem chave:
+  - descoberta: `/.well-known/oauth-protected-resource` e `/.well-known/oauth-authorization-server` (também com sufixo de caminho); o 401 do MCP traz `WWW-Authenticate` com `resource_metadata`;
+  - registro dinâmico em `/api/oauth/registrar` (redirect só https, ou http em localhost);
+  - consentimento em `/oauth/autorizar`, sobre o login normal (2FA incluso); o login ganhou `?voltar=` restrito a `/oauth/autorizar` (sem open redirect);
+  - decisão em `/api/oauth/autorizar` (cookie SameSite=strict = proteção CSRF; `X-Frame-Options: DENY` + `frame-ancestors 'none'` contra clickjacking);
+  - código de 10 min, uso único, PKCE S256 obrigatório (plain recusado), `iss` no retorno (RFC 9207);
+  - token em `/api/oauth/token`: access de 1h e refresh de 30 dias, rotativo;
+  - revogação RFC 7009 em `/api/oauth/revogar`.
+- **Modelos** (migration aditiva `20261208120000_oauth_mcp`): `OAuthCliente` (global, sem tenant), `OAuthCodigo` e `OAuthToken` (tenant/empresa/usuário). Só hashes. Faxina automática: códigos vencidos há mais de 1 dia e clientes nunca autorizados em 7 dias.
+- **Token = o usuário que autorizou**, na empresa ativa no consentimento. O MCP trata o token como chave GESTOR vinculada ao usuário: sistema completo, permissões revalidadas a cada chamada. Na auditoria, `entidadeId` = `oauth:<id>`.
+- **Gestão**: Configurações → IA → "Aplicativos conectados" (lista + desconectar). Rotas `configuracoes/agente/oauth` (fora do MCP). O admin desconecta qualquer conexão; os demais usuários, só as próprias. A desconexão fica na auditoria.
+- **URL pública**: `ERP_BASE` → `APP_URL` → `NEXT_PUBLIC_APP_URL` → cabeçalhos do proxy. O stack de produção já define `ERP_BASE=https://erp.sisgov.app.br`.
+- **Descrições**: os 155 handlers do ERP sem comentário foram comentados (commit `e24f9a4`, +335 linhas, só comentários, conferido por diff). O catálogo agora tem descrição para as 312 operações.
+- **Validação**:
+  - `npm run test:mcp-oauth` passou: metadados, registro, redirect não registrado, PKCE, código reusado, cliente errado, refresh reusado, revogação, cliente confidencial e usuário desativado;
+  - `npm run test:mcp` passou;
+  - HTTP no build de produção passou: 401 com descoberta → registro → consentimento sem login redireciona ao login → login → tela de consentimento (com anti-iframe) → código → token → `erp_consultar` com o token → conexão listada;
+  - tsc ok, lint (2 avisos antigos), build ok.
+- **Não testado**: conexão real a partir do claude.ai/ChatGPT. Depende do deploy em `erp.sisgov.app.br`.
+- **Pendente**: limite de taxa no registro dinâmico e no endpoint de token (hoje sem rate limit).
+- **Achados ao ler as rotas** (só registrados, NÃO corrigidos; decidir prioridade):
+  - **Isolamento/permissão:**
+    - `createPayable` (contas a pagar) não confere se `fornecedorId`/`classificacaoId`/`contaBancariaId` pertencem ao tenant/empresa; `createReceivable` não confere `classificacaoId`;
+    - `GET /api/erp/vendedores` sem `requireModulo` (expõe e-mail e comissão a qualquer logado);
+    - `POST inventarios/[id]/cancelar` sem `requireModulo`;
+    - `certificado-nacional` POST exige só o módulo `fiscal`, enquanto `certificado` exige admin;
+    - `fiscal/onboarding` grava token CSC só com o módulo `configuracoes`;
+    - `enviarEvento` do MDF-e busca a empresa sem `tenantId`;
+    - `listUsuariosDaEmpresa` filtra sem `tenantId`;
+    - `regras-finalidade/[id]` edita regras globais (sem empresa) do tenant.
+  - **Fiscal:**
+    - rejeição de cancelamento/CC-e é gravada e depois desfeita pelo rollback da transação (o motivo da SEFAZ se perde);
+    - `syncNotaFiscalStatus` marca CANCELADA sem o estorno da venda;
+    - MDF-e numera por max+1 contando rejeitados e não checa o prazo de 24h no cancelamento;
+    - `processFiscalEntry` lança no depósito fixo "Galpão LEM-1" (BA) e sobrescreve NCM/CEST do produto;
+    - outras receitas do presumido podem ser alteradas em período fechado;
+    - distribuição de NFS-e usa o ambiente de emissão, e a de NF-e sempre produção.
+  - **Atualização parcial apaga dados** (PUT/POST que substituem tudo):
+    - `configuracoes/empresa`;
+    - `fiscal/configuracao` (omitir `active` desativa);
+    - `sped-fiscal/configuracao`;
+    - `configuracoes/ia` (omitir `enabled` desliga);
+    - `produtos/[id]` (omitir `availableStock` zera o estoque e gera ajuste).
+
+    Pelo MCP a IA tende a mandar só o campo alterado; os comentários das rotas avisam, mas o ideal é aceitar atualização parcial.
+  - **Vendas/OS:**
+    - `clientes` POST aceita `status` e pula a aprovação;
+    - não há rota para desbloquear cliente, e BLOQUEADO não impede venda;
+    - `orcamentos/[id]/converter` não checa vencimento;
+    - `os/[id]/status` não permite CANCELADA;
+    - `os/[id]/faturar` descarta as opções de ISS;
+    - cancelar venda com conta PARCIAL cancela sem registrar devolução.
+  - **Menores:**
+    - `perfis` POST sem `permissoes` dá 500;
+    - texto com encoding quebrado em `downloadDistributedNfeDocument`;
+    - estoque ajuste/transferência e finalizar inventário sem `usuarioId`.
+- **Arquivos**:
+  - `src/mcp/oauth.ts`;
+  - `src/mcp/auth.ts`;
+  - `src/app/api/mcp/[transport]/route.ts`;
+  - `src/app/.well-known/**`;
+  - `src/app/api/oauth/**`;
+  - `src/app/oauth/autorizar/page.tsx`;
+  - `src/app/login/page.tsx`;
+  - `src/components/auth/LoginForm.tsx`;
+  - `src/app/api/erp/configuracoes/agente/oauth/**`;
+  - `src/components/erp/AgentApiKeys.tsx`;
+  - `next.config.mjs` (cabeçalhos anti-iframe);
+  - `prisma/schema.prisma` + migration;
+  - `scripts/test-mcp-oauth.ts`;
+  - `package.json`;
+  - `docs/MCP.md`, README, STATUS.
+- Commit/push: A gerar.
