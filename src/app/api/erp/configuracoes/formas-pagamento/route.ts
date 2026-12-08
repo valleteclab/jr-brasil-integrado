@@ -4,6 +4,7 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Lista as formas de pagamento da empresa (ativas e inativas), ordenadas, com a conta financeira padrão vinculada.
 export async function GET() {
   try {
     await requireModulo("configuracoes");
@@ -16,6 +17,8 @@ export async function GET() {
   }
 }
 
+// Cadastra forma de pagamento. Corpo: nome e tipo (DINHEIRO|PIX|CARTAO_CREDITO|CARTAO_DEBITO|BOLETO|TRANSFERENCIA|CHEQUE|OUTRO)
+// obrigatórios; contaBancariaId (conta padrão da empresa), ordem, ativo. Gera auditoria.
 export async function POST(request: Request) {
   try {
     await requireModulo("configuracoes");

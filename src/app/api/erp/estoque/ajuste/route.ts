@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { adjustStock } from "@/domains/stock/application/stock-adjust-use-cases";
 
+// Ajusta o saldo de um produto para a quantidade informada: gera movimento de ENTRADA ou SAIDA pela diferença
+// (ao custo médio atual) e registra auditoria. Corpo: produtoId, novaQuantidade (saldo final, não a diferença),
+// motivo (mín. 3 caracteres), depositoId opcional (padrão: depósito principal).
 export async function POST(request: Request) {
   try {
     await requireModulo("estoque");

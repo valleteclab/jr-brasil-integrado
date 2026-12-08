@@ -25,6 +25,8 @@ function decodificarXml(bruto: string): string | null {
   return bruto.includes("<") ? bruto : null;
 }
 
+// Baixa ZIP com os XMLs das notas fiscais do mes (autorizadas, canceladas e substituidas) do ambiente
+// atual, para enviar ao contador. Query: mes, ano (padrao: mes atual). Inclui resumo e aviso de notas sem XML.
 export async function GET(request: Request) {
   try {
     await requireModulo("fiscal");

@@ -10,6 +10,8 @@ import {
 
 type RouteContext = { params: Promise<{ id: string }> };
 
+// Atualiza o cadastro do fornecedor (razaoSocial, documento, IE, contato, endereco, condicaoPagamento,
+// observacoes). So altera os campos enviados; valida CPF/CNPJ e duplicidade. Registra auditoria.
 export async function PUT(request: Request, context: RouteContext) {
   try {
     await requireModulo("fornecedores");
@@ -25,6 +27,7 @@ export async function PUT(request: Request, context: RouteContext) {
   }
 }
 
+// Arquiva o fornecedor (marca ativo=false); nao apaga o registro nem o historico de compras. Audita.
 export async function DELETE(_request: Request, context: RouteContext) {
   try {
     await requireModulo("fornecedores");

@@ -4,6 +4,7 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Atualiza uma forma de pagamento; só os campos enviados mudam (nome, tipo, contaBancariaId da própria empresa, ordem, ativo). Gera auditoria.
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("configuracoes");
@@ -16,6 +17,7 @@ export async function PUT(request: Request, { params }: { params: { id: string }
   }
 }
 
+// Inativa (arquiva) a forma de pagamento: ativo=false, some dos seletores operacionais. Reversível via PUT com ativo=true. Gera auditoria.
 export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("configuracoes");

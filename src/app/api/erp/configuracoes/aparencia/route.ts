@@ -4,6 +4,7 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Retorna a identidade visual da empresa no sistema: logoSistema (data URL), corDestaque (#RRGGBB) e slugLoja (endereço /loja/{slug}).
 export async function GET() {
   try {
     await requireModulo("configuracoes");
@@ -16,6 +17,8 @@ export async function GET() {
   }
 }
 
+// Atualiza a identidade visual. Corpo (todos opcionais; ausente = mantém, vazio/null = remove): logoSistema (data URL PNG/JPEG/WebP, ~300 KB),
+// corDestaque (#RRGGBB), slugLoja (único entre empresas; muda a URL pública da loja). Gera auditoria.
 export async function PUT(request: Request) {
   try {
     await requireModulo("configuracoes");

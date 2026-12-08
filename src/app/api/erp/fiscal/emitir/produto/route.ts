@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { emitProductInvoiceAvulsa, StandaloneEmissionError } from "@/domains/fiscal/application/standalone-emission-use-cases";
 
+// Emite NF-e ou NFC-e avulsa na SEFAZ (sem pedido de venda). Corpo: modelo, receiver (clienteId ou dados),
+// itens, finalidade, chaveReferenciada (devolucao), retryNotaId, baixarEstoque. Nota autorizada e
+// irreversivel (so cancelando); com baixarEstoque, baixa estoque (ou da entrada em devolucao).
 export async function POST(request: Request) {
   try {
     await requireModulo("fiscal");

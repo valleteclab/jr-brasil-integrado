@@ -11,6 +11,9 @@ export const dynamic = "force-dynamic";
 
 const STATUS_PAINEL = ["ABERTA", "AGUARDANDO_PECAS", "EM_ANDAMENTO", "FINALIZADA_NAO_FATURADA"] as const;
 
+// Painel da oficina (TV): ate 120 OS em aberto (ABERTA, AGUARDANDO_PECAS, EM_ANDAMENTO,
+// FINALIZADA_NAO_FATURADA) com cliente, tecnico, previsao e flag atrasada, mais contagem por status.
+// Somente leitura, sem valores financeiros.
 export async function GET() {
   try {
     await requireModulo("os");

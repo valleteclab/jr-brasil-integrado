@@ -4,6 +4,9 @@ import { getSession, requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { receberPagamentoEEmitir, CaixaError, type PagamentoDetalhado } from "@/domains/cashier/application/cashier-use-cases";
 
+// Recebe uma pré-venda AGUARDANDO_PAGAMENTO no caixa aberto: baixa o estoque, registra pagamentos/caixa, credita Pix na conta,
+// gera recebível de cartão e emite NFC-e/NF-e na SEFAZ. Corpo: pedidoId, modelo NFCE|NFE, pagamentos[].
+// BOLETO cria parcelas a receber e registra boletos no banco; autorizarLimite exige módulo financeiro. Desfazer = cancelar a venda.
 export async function POST(request: Request) {
   try {
     await requireModulo("caixa");

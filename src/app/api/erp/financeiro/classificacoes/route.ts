@@ -9,6 +9,8 @@ import {
 } from "@/domains/finance/application/classificacao-use-cases";
 import type { TipoClassificacaoFinanceira } from "@prisma/client";
 
+// Lista as classificações financeiras da empresa (ativas e inativas) com grupo, tipo, orçamento mensal
+// e quantidade de contas vinculadas.
 export async function GET() {
   try {
     await requireModulo("financeiro");
@@ -21,6 +23,8 @@ export async function GET() {
   }
 }
 
+// Cria uma classificação financeira. Corpo: nome e grupo obrigatórios (nome único na empresa);
+// opcionais codigo, tipo (DESPESA|RECEITA, padrão DESPESA) e orcamentoMensal (meta do fechamento IDEAL × REAL).
 export async function POST(request: Request) {
   try {
     await requireModulo("financeiro");

@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { createPayable, FinanceValidationError } from "@/domains/finance/application/finance-use-cases";
 
+// Cria uma conta a pagar avulsa (origem MANUAL, status ABERTO). Corpo: descricao, valor > 0, vencimento (AAAA-MM-DD);
+// opcionais fornecedorId, classificacaoId, contaBancariaId (conta/cartão previsto), formaPagamento, numeroDocumento, observacoes.
+// Não move saldo: isso só ocorre na baixa.
 export async function POST(request: Request) {
   try {
     await requireModulo("financeiro");

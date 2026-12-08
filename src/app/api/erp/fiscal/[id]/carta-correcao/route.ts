@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { createCartaCorrecao } from "@/domains/fiscal/application/fiscal-emission-use-cases";
 
+// Registra Carta de Correcao (CC-e) na SEFAZ para NF-e (modelo 55) autorizada, ate 30 dias da autorizacao.
+// Corpo: correcao (min. 15 caracteres). Nao pode alterar valores, impostos ou destinatario. Evento irreversivel.
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("fiscal");

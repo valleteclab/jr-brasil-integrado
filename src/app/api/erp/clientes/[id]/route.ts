@@ -5,6 +5,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { getCustomerDetail } from "@/lib/services/customers-admin";
 
+// Detalhe de um cliente da empresa: dados cadastrais, status, limite e credito usado/disponivel,
+// tabela de preco, contatos e enderecos. 404 se nao existir no escopo.
 export async function GET(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("clientes");
@@ -19,6 +21,9 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   }
 }
 
+// Atualiza dados cadastrais do cliente (razaoSocial, documento, IE, segmento, limiteCredito, condicaoPagamento,
+// tabelaPrecoId). Campos omitidos ficam como estao; se enviados, contatos[] e enderecos[] SUBSTITUEM
+// todos os existentes. Nao altera status. Valida CPF/CNPJ e duplicidade. Audita.
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("clientes");

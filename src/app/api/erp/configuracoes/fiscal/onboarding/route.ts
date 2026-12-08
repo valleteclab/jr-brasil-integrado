@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { completeFiscalOnboarding, FiscalOnboardingError } from "@/domains/fiscal/application/fiscal-onboarding-use-cases";
 
+// Conclui o onboarding fiscal: grava identidade do emitente (razaoSocial, cnpj, IE/IM, regime, endereço, enderecoUf), ambiente
+// (environment), séries/numeração, CSC e tipos de nota (emitNfe/emitNfce/emitNfse; IE p/ NF-e/NFC-e, IM+IBGE+LC116 p/ NFS-e).
+// Por padrão gera a base tributária nacional (gerarBaseNacional=false evita). Retorna baselineRules criadas.
 export async function POST(request: Request) {
   try {
     await requireModulo("configuracoes");

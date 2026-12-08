@@ -7,6 +7,8 @@ import { emitirMdfe, listarMdfe, listarNfesParaManifesto } from "@/domains/fisca
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
+// Lista os MDF-e da empresa (ultimos 100) e as NF-e autorizadas recentes disponiveis para vincular a um
+// novo manifesto.
 export async function GET() {
   try {
     await requireModulo("fiscal");
@@ -19,6 +21,9 @@ export async function GET() {
   }
 }
 
+// Emite MDF-e (modelo 58, carga propria) na SEFAZ com o certificado A1. Corpo: ufInicio, ufFim, percurso,
+// municipioDescarga, veiculo (placa, tara), condutor (nome, cpf), chavesNfe, valorCarga, pesoBrutoKg.
+// Autorizado e irreversivel (cancelar ou encerrar depois). Retorna 422 se rejeitado.
 export async function POST(request: Request) {
   try {
     await requireModulo("fiscal");

@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { renovarQuote } from "@/domains/sales-quote/application/quote-use-cases";
 
+// Renova o orcamento (ex.: EXPIRADO): volta para EM_ANALISE e estende a validade. Corpo opcional
+// { validadeDias } (padrao 7, entre 1 e 180). Falha se CONVERTIDO ou REJEITADO. Audita.
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("orcamentos");

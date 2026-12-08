@@ -31,6 +31,9 @@ export async function GET() {
   }
 }
 
+// Salva a configuração de WhatsApp da empresa. Corpo: provedor (ZAPI|EVOLUTION|ZERNIO), ativo, atenderClientes; Z-API: instanceId,
+// token, clientToken; Zernio: zernioApiKey, zernioAccountId, zernioTemplateNome/Idioma. Segredos criptografados (vazio mantém).
+// Exige módulo WhatsApp liberado. Restrito a admin.
 export async function POST(request: Request) {
   try {
     // Grava segredos (token Z-API ou API key Zernio) — restrito a admin.

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { cancelInventory } from "@/domains/stock/application/inventory-use-cases";
 
+// Cancela um inventário ainda não finalizado, sem ajustar o estoque (as contagens são descartadas).
+// Não pode ser desfeito; inventário FINALIZADO não pode ser cancelado.
 export async function POST(
   _request: Request,
   { params }: { params: { id: string } }

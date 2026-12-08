@@ -8,6 +8,8 @@ import { gerarOrdemServicoPdf } from "@/lib/pdf/ordem-servico-pdf";
 /** PDF imprimível da OS (com logo do cliente) — para autorização e comprovante de retirada. */
 export const dynamic = "force-dynamic";
 
+// Gera o PDF imprimivel da OS (empresa/logo, cliente, equipamento, servicos, pecas, apontamentos e totais),
+// para autorizacao do cliente e comprovante de retirada. Retorna application/pdf. Somente leitura.
 export async function GET(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("os");

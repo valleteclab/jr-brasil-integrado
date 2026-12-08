@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { approveQuote } from "@/domains/sales-quote/application/quote-use-cases";
 
+// Aprova o orcamento (status APROVADO), liberando a conversao em pedido. Sem corpo. Aceita RASCUNHO,
+// EM_ANALISE ou AGUARDANDO_CLIENTE; se ja vencido, marca EXPIRADO e falha. Idempotente se ja aprovado.
 export async function POST(_req: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("orcamentos");

@@ -4,6 +4,8 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Atualiza regra tributaria da empresa SUBSTITUINDO todos os campos (mesmo corpo do POST; omitidos ficam vazios/zero,
+// active padrao true). Exige name, tax, operation e validFrom. Afeta o calculo de impostos das proximas notas. Audita.
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("regras-tributarias");
@@ -17,6 +19,7 @@ export async function PUT(request: Request, { params }: { params: { id: string }
   }
 }
 
+// Inativa a regra tributaria (ativo=false); nao apaga. Deixa de ser aplicada nas proximas notas. Audita.
 export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("regras-tributarias");

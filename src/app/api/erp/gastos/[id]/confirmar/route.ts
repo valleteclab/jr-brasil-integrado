@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { confirmarGasto } from "@/domains/expenses/application/gasto-use-cases";
 
+// Marca um gasto (ex.: cupom lido pela IA) como CONFIRMADO após revisão.
+// Só muda o status; não lança no financeiro.
 export async function POST(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("gastos");

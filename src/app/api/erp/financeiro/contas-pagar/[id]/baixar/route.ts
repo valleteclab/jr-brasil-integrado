@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { settlePayable, FinanceValidationError } from "@/domains/finance/application/finance-use-cases";
 
+// Baixa (total ou parcial) uma conta a pagar: debita o saldo da conta bancária, cria o movimento financeiro e marca PAGO/PARCIAL.
+// Corpo: valor (até o saldo devedor), contaBancariaId obrigatório; opcionais juros, multa, descontoBaixa, dataPagamento, formaPagamento.
+// Se a conta for um CARTAO, lança a compra na fatura (parcelas); quitar a conta de uma fatura devolve o limite.
 export async function POST(
   request: Request,
   { params }: { params: { id: string } }

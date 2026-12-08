@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { countInventoryItem } from "@/domains/stock/application/inventory-use-cases";
 
+// Registra a quantidade contada de um item do inventário (pode ser regravada até finalizar); o inventário passa a EM_CONTAGEM.
+// Corpo: itemId (id do item do inventário, não do produto) e saldoContado >= 0. Não mexe no estoque.
 export async function POST(
   request: Request,
   { params }: { params: { id: string } }

@@ -4,6 +4,8 @@ import { getSession, requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { EmprestimoError, createEmprestimo, listEmprestimos, type SistemaAmortizacao } from "@/domains/finance/application/emprestimo-use-cases";
 
+// Lista os contratos de empréstimo/financiamento da empresa com saldo devedor, parcelas pagas e vencidas e próxima
+// parcela (calculados pelo cronograma PRICE/SAC/parcela informada). Somente leitura.
 export async function GET() {
   try {
     await requireModulo("financeiro");

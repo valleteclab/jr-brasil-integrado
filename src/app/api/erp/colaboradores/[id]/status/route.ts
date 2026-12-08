@@ -4,6 +4,8 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireAdmin } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Ativa ou desativa o vínculo de um colaborador com a empresa atual (o id é do vínculo, não do usuário).
+// Corpo: ativo (boolean, obrigatório). Desativado, o usuário perde o acesso a esta empresa. Restrito a admin; gera auditoria.
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireAdmin();

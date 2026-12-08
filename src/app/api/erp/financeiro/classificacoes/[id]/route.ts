@@ -9,6 +9,8 @@ import {
 } from "@/domains/finance/application/classificacao-use-cases";
 import type { TipoClassificacaoFinanceira } from "@prisma/client";
 
+// Edita uma classificação financeira (plano de contas gerencial). Só os campos enviados mudam:
+// codigo, nome, grupo, tipo (DESPESA|RECEITA), orcamentoMensal (meta do fechamento) e ativo.
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("financeiro");
@@ -37,6 +39,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   }
 }
 
+// Exclui a classificação financeira se não houver contas a pagar/receber vinculadas; com vínculos, apenas desativa
+// (preserva o histórico dos relatórios). Retorna { excluida }. A exclusão definitiva é irreversível.
 export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("financeiro");

@@ -4,6 +4,8 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Sugere o proximo SKU livre da empresa. Query opcional: base (prefixo; sem ele usa a sequencia automatica).
+// Somente leitura: nao reserva o SKU.
 export async function GET(request: Request) {
   try {
     await requireModulo("produtos");

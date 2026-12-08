@@ -9,6 +9,8 @@ async function ultimaSync(empresaId: string): Promise<string | null> {
   return cfg?.distribuicaoSyncEm?.toISOString() ?? null;
 }
 
+// Lista as NF-e emitidas contra o CNPJ da empresa recebidas pela distribuicao DF-e da SEFAZ (resumos e
+// notas completas, com status de manifestacao/importacao) e a data da ultima sincronizacao.
 export async function GET() {
   try {
     const session = await requireModulo("entradas-fiscais");
@@ -21,6 +23,9 @@ export async function GET() {
   }
 }
 
+// Sincroniza as NF-e recebidas com a SEFAZ e devolve a lista atualizada. Corpo: mode = "sync-now" (sync por
+// NSU + Ciencia 210210 automatica dos resumos pendentes, evento irreversivel), "force-distribution",
+// "history" (refaz desde o NSU 0) ou omitido (refresh). ignoreWait ignora a espera de consumo indevido (ACBr).
 export async function POST(request: Request) {
   try {
     const session = await requireModulo("entradas-fiscais");

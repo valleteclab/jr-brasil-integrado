@@ -27,6 +27,8 @@ export async function GET() {
   }
 }
 
+// Configura o bot do Telegram da empresa. Corpo: ativo, atenderClientes, botToken (do @BotFather; criptografado; vazio mantém).
+// Ativar valida o token na API do Telegram e registra o webhook (setWebhook); desativar remove o webhook. Restrito a admin.
 export async function POST(request: Request) {
   try {
     // Grava o token do bot — restrito a admin (como o WhatsApp).

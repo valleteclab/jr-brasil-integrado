@@ -5,6 +5,8 @@ import { authErrorStatus } from "@/lib/auth/http";
 import { distribuirCertificadoFiscal, CertificateUploadError } from "@/domains/fiscal/application/fiscal-certificate-use-cases";
 import { CertificadoNacionalError } from "@/domains/fiscal/application/certificado-use-cases";
 
+// Envia o certificado A1 (multipart: file .pfx + password). Guarda criptografado para emissão direta (SEFAZ/NFS-e Nacional)
+// e repassa aos provedores em uso (ACBr, Spedy); substitui o certificado anterior. Restrito a admin; gera auditoria.
 export async function POST(request: Request) {
   try {
     // Envia certificado A1 (.pfx) e senha (segredo) — restrito a admin. O upload é distribuído

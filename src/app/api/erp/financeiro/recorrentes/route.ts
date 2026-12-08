@@ -4,6 +4,8 @@ import { getSession, requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { RecorrenciaError, createRecorrencia, listRecorrencias } from "@/domains/finance/application/recorrencia-use-cases";
 
+// Lista as despesas recorrentes (aluguel, assinaturas etc.) com fornecedor, classificação, periodicidade, status,
+// ocorrências geradas/pagas, total pago no ano e próxima ocorrência em aberto. Somente leitura.
 export async function GET() {
   try {
     await requireModulo("financeiro");

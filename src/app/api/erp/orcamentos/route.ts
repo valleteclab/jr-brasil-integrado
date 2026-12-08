@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { createQuote } from "@/domains/sales-quote/application/quote-use-cases";
 
+// Cria orcamento EM_ANALISE. Obrigatorios: clienteId e itens[] { produtoId, quantidade, precoUnitario }.
+// Opcionais: validadeDias, vendedorId/vendedor, condicaoPagamento, desconto (valor), observacaoVendedor, canal.
+// Nao reserva estoque. Exige modulo de orcamento liberado. Retorna { id, numero }.
 export async function POST(request: Request) {
   try {
     await requireModulo("orcamentos");

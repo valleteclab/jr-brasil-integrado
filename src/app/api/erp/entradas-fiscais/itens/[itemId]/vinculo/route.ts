@@ -11,6 +11,8 @@ type RouteContext = {
   };
 };
 
+// Atualiza o vinculo de UM item da entrada fiscal: produtoId ou criarNovoSku (com precoVenda/precoMinimo/
+// marca), finalidade e cfopEntrada. Recalcula o credito recuperavel dos impostos do item conforme a finalidade.
 export async function PUT(request: Request, context: RouteContext) {
   try {
     await requireModulo("entradas-fiscais");

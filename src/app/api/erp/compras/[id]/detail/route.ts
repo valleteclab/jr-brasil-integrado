@@ -6,6 +6,8 @@ import { getPurchaseOrderDetail } from "@/lib/services/purchasing";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
+// Detalhe de um pedido de compra da empresa: fornecedor, status, totais e itens com produto,
+// quantidade pedida/recebida e custo unitário. Somente leitura; 404 se não existir.
 export async function GET(_request: Request, context: RouteContext) {
   try {
     await requireModulo("compras");

@@ -4,6 +4,8 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Bloqueia o cliente: muda o status para BLOQUEADO, de qualquer status atual. Sem corpo. Registra auditoria.
+// Nao ha rota de desbloqueio: aprovar exige PENDENTE_APROVACAO e o PUT nao altera status.
 export async function POST(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("clientes");

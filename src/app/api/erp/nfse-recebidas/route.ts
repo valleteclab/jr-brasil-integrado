@@ -12,6 +12,8 @@ async function ultimaSync(empresaId: string): Promise<string | null> {
   return cfg?.nfseDistSyncEm?.toISOString() ?? null;
 }
 
+// Lista as NFS-e da empresa obtidas do Ambiente de Dados Nacional (ADN), emitidas e recebidas, e a data
+// da ultima sincronizacao. Query opcional: papel=PRESTADOR|TOMADOR.
 export async function GET(request: Request) {
   try {
     await requireModulo("fiscal");
@@ -26,6 +28,8 @@ export async function GET(request: Request) {
   }
 }
 
+// Sincroniza com o ADN (Sistema Nacional da NFS-e, via certificado A1) as NFS-e emitidas e recebidas pela
+// empresa, incrementalmente por NSU, e devolve a lista atualizada. Apenas consulta; nao cria despesas.
 export async function POST() {
   try {
     await requireModulo("fiscal");

@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { returnSale, type ReturnSaleInput } from "@/domains/sales/application/return-use-cases";
 
+// Devolucao de venda faturada (ENVIADO/ENTREGUE): emite NF-e de devolucao referenciando a nota original, reentra o
+// estoque e abate o valor das parcelas em aberto. Corpo opcional: itens[] { produtoId, quantidade } (padrao: tudo) e
+// motivo. Retorna reembolsoPendente quando o cliente ja pagou. Irreversivel.
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("vendas");

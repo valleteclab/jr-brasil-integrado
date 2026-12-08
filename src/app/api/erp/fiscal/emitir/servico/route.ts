@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { emitServiceInvoiceAvulsa, StandaloneEmissionError } from "@/domains/fiscal/application/standalone-emission-use-cases";
 
+// Emite NFS-e avulsa (Sistema Nacional/Prefeitura) sem ordem de servico. Corpo: receiver, servicos[]
+// (descricao, valor, codigo LC 116), aliquotaIss, deducoes, retencoes, obra, substituicao, retryNotaId.
+// Autorizada e irreversivel; em substituicao marca a NFS-e original como SUBSTITUIDA.
 export async function POST(request: Request) {
   try {
     await requireModulo("fiscal");

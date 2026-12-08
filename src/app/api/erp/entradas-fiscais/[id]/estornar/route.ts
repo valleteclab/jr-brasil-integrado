@@ -10,6 +10,9 @@ type RouteContext = {
   };
 };
 
+// Estorna uma entrada fiscal ja processada (status ESTOQUE_PROCESSADO): da saida do estoque lancado,
+// recalcula o custo medio, cancela as contas a pagar em aberto e marca a entrada como ESTORNADA.
+// Corpo opcional: motivo. Bloqueado se alguma conta a pagar da nota ja foi paga. Irreversivel (nao reprocessa).
 export async function POST(request: Request, context: RouteContext) {
   try {
     await requireModulo("entradas-fiscais");

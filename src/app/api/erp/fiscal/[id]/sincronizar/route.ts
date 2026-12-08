@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { syncNotaFiscalStatus } from "@/domains/fiscal/application/fiscal-sync-use-cases";
 
+// Consulta no provedor/SEFAZ/Sistema Nacional o status atual da nota fiscal e atualiza localmente
+// (numero, chave, protocolo, autorizacao ou cancelamento feito por fora). Nao envia nenhum evento.
 export async function POST(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("fiscal");

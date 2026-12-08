@@ -6,6 +6,9 @@ import { receivePurchaseOrder, PurchaseValidationError } from "@/domains/purchas
 
 type RouteContext = { params: Promise<{ id: string }> };
 
+// Recebe o pedido de compra (total ou parcial): dá entrada no estoque, atualiza o custo médio e marca RECEBIDO ou PARCIAL.
+// Corpo: itens [{ itemId, quantidadeRecebida }] na unidade de compra (não pode exceder o pedido), depositoId opcional,
+// gerarContaPagar e vencimento (padrão +30 dias) para criar a conta a pagar do valor recebido. Não há estorno por esta rota.
 export async function POST(request: Request, context: RouteContext) {
   try {
     await requireModulo("compras");

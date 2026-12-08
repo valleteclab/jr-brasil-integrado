@@ -4,6 +4,8 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Arquiva (inativa) o cliente: muda o status para INATIVO, de qualquer status atual. Sem corpo. Nao apaga dados
+// e nao ha rota de reativacao dedicada. Registra auditoria.
 export async function POST(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("clientes");

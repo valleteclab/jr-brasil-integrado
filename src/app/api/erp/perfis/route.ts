@@ -4,6 +4,8 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireAdmin } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Cria um perfil de acesso (papel) no cliente/tenant. Corpo: nome (único no tenant), descricao, permissoes: [{ modulo, acao }].
+// Restrito a admin; gera auditoria.
 export async function POST(request: Request) {
   try {
     await requireAdmin();

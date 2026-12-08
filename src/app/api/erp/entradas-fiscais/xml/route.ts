@@ -4,6 +4,9 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Importa o XML de uma NF-e de entrada (corpo: xmlText) e cria a entrada fiscal em conferencia, com
+// fornecedor, itens, impostos, parcelas e vinculo automatico de produtos. Reimportar o mesmo XML recria
+// a conferencia pendente. Nao movimenta estoque nem cria contas a pagar (isso e no processar).
 export async function POST(request: Request) {
   try {
     await requireModulo("entradas-fiscais");

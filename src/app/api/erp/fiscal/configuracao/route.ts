@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { getFiscalConfig, saveFiscalConfig } from "@/domains/fiscal/application/fiscal-config-use-cases";
 
+// Retorna a configuracao fiscal da empresa (provedor, ambiente, regime, series, proximo numero por modelo,
+// modelos habilitados, padroes de NFS-e). Segredos aparecem so como indicadores/ultimos digitos.
 export async function GET() {
   try {
     await requireModulo("fiscal");
@@ -15,6 +17,9 @@ export async function GET() {
   }
 }
 
+// Salva a configuracao fiscal da empresa: environment (HOMOLOGACAO/PRODUCAO), regime, series, proximo
+// numero de producao, modelos habilitados, CSC da NFC-e e padroes de NFS-e. Envie o objeto completo:
+// campos omitidos voltam ao padrao (active omitido desativa). Afeta toda emissao fiscal da empresa.
 export async function POST(request: Request) {
   try {
     await requireModulo("fiscal");

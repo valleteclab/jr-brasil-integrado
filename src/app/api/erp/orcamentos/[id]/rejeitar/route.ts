@@ -4,6 +4,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { rejectQuote } from "@/domains/sales-quote/application/quote-use-cases";
 
+// Rejeita o orcamento (status REJEITADO). Sem corpo. Falha se ja CONVERTIDO; idempotente se ja rejeitado.
+// Orcamento rejeitado nao pode ser renovado nem convertido.
 export async function POST(_req: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("orcamentos");

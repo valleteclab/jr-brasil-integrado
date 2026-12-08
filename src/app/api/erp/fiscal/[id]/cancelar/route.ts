@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { cancelNotaFiscal } from "@/domains/fiscal/application/fiscal-emission-use-cases";
 
+// Cancela na SEFAZ/Prefeitura uma NF-e, NFC-e ou NFS-e autorizada (prazo: NF-e 24h, NFC-e 30min; NFS-e
+// conforme municipio). Corpo: justificativa (min. 15 caracteres). Irreversivel; cancela GNRE pendente e,
+// se a nota veio de pedido de venda, estorna a venda (estoque e contas a receber).
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("fiscal");

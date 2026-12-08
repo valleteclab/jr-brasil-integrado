@@ -23,6 +23,8 @@ export async function PUT(_request: Request, { params }: { params: { ciapId: str
   }
 }
 
+// Exclui um bem do CIAP (bloco G do SPED Fiscal) e deixa de apropriar suas parcelas de credito de ICMS.
+// Irreversivel; para venda/perda do bem prefira a baixa (PUT). Exige o modulo SPED liberado na conta.
 export async function DELETE(_request: Request, { params }: { params: { ciapId: string } }) {
   try {
     const session = await requireModulo("sped-fiscal");

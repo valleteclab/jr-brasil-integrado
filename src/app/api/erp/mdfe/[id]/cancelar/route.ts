@@ -6,6 +6,8 @@ import { cancelarMdfe } from "@/domains/fiscal/application/mdfe-use-cases";
 
 export const maxDuration = 120;
 
+// Cancela na SEFAZ (SVRS) um MDF-e autorizado (prazo legal 24h e antes do encerramento). Corpo:
+// justificativa (min. 15 caracteres). Irreversivel. Retorna 422 se a SEFAZ rejeitar o evento.
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("fiscal");

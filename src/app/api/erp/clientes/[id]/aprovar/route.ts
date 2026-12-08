@@ -4,6 +4,8 @@ import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
 import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 
+// Aprova o cadastro do cliente: muda o status de PENDENTE_APROVACAO para ATIVO. Sem corpo.
+// Falha (400) se o cliente nao estiver pendente de aprovacao. Registra auditoria.
 export async function POST(_request: Request, { params }: { params: { id: string } }) {
   try {
     await requireModulo("clientes");

@@ -4,6 +4,9 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { fecharCaixa, CaixaError } from "@/domains/cashier/application/cashier-use-cases";
 
+// Fecha o caixa aberto e devolve o resumo do turno e a diferença entre o dinheiro contado e o esperado.
+// Corpo opcional: saldoFinalInformado (dinheiro contado na gaveta) e observacao.
+// Depois de fechado, o turno não aceita mais lançamentos nem estornos.
 export async function POST(request: Request) {
   try {
     await requireModulo("caixa");

@@ -11,6 +11,8 @@ function paramsFromUrl(request: Request): { mes?: number; ano?: number } {
   return { mes: Number.isFinite(mes) ? mes : undefined, ano: Number.isFinite(ano) ? ano : undefined };
 }
 
+// Abre em HTML (para visualizar/imprimir) a apuração mensal de impostos: crédito das entradas × débito das saídas por tributo.
+// Query: mes (1-12) e ano; sem eles, usa o mês corrente.
 export async function GET(request: Request) {
   try {
     await requireModulo("relatorios");

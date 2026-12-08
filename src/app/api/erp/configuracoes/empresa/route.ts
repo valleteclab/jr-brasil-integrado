@@ -3,6 +3,8 @@ import { requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { getCompanySettings, saveCompanySettings, CompanySettingsError } from "@/lib/services/company-settings";
 
+// Retorna os dados cadastrais da empresa atual: razão social, CNPJ, IE/IM, regime tributário, tipo de negócio, segmento,
+// endereço, contato e regras comerciais (venda sem estoque, desconto sem autorização, margens padrão).
 export async function GET() {
   try {
     const session = await requireModulo("configuracoes");
@@ -16,6 +18,8 @@ export async function GET() {
   }
 }
 
+// Salva os dados da empresa. Substitui tudo: campos omitidos ficam vazios/false, então envie o objeto completo (como o GET retorna).
+// Obrigatórios: razaoSocial, cnpj válido e único no cliente. Também atualiza regime e código IBGE na config fiscal. Gera auditoria.
 export async function PUT(request: Request) {
   try {
     const session = await requireModulo("configuracoes");

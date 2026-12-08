@@ -4,6 +4,7 @@ import { getSession, requireModulo } from "@/lib/auth/session";
 import { authErrorStatus } from "@/lib/auth/http";
 import { TecnicoError, createTecnico, listTecnicos } from "@/domains/service-order/application/tecnico-use-cases";
 
+// Lista os técnicos/mecânicos da oficina (ativos e inativos) com especialidade, custoHora, login vinculado e quantidade de OS em aberto.
 export async function GET() {
   try {
     await requireModulo("tecnicos");
@@ -16,6 +17,8 @@ export async function GET() {
   }
 }
 
+// Cadastra técnico/mecânico. Corpo: nome (obrigatório), especialidade, telefone, custoHora (custo interno),
+// usuarioId (login da empresa para auto-atribuir apontamentos na OS), ativo. Gera auditoria.
 export async function POST(request: Request) {
   try {
     await requireModulo("tecnicos");
