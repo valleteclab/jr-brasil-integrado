@@ -17,6 +17,8 @@ import { loadFinalidadeRules, resolveFinalidadeForItem } from "@/domains/fiscal/
 import { sugerirClassificacaoEntrada } from "@/domains/finance/application/classificacao-use-cases";
 import { sugerirCategoriasEntrada } from "./ai-enrichment-use-cases";
 import { criarGeradorSkuAutomatico } from "./product-use-cases";
+import { mesmaPosicaoNcm, sugestaoVinculoPlausivel } from "./vinculo-divergente";
+import { transferirEstoqueDoItem } from "./estoque-ajuste";
 
 const FISCAL_TRANSACTION_OPTIONS = {
   maxWait: 10000,
@@ -390,7 +392,17 @@ async function matchProduct(tx: Prisma.TransactionClient, scope: TenantScope, fo
       include: { produto: true }
     });
     if (bySupplierCode) {
-      return { product: bySupplierCode.produto, confidence: 98, review: false };
+      // A memória guarda o que alguém confirmou — inclusive os enganos. "Mini CPU" ligada à BRITA
+      // uma vez virava "este código = BRITA" para sempre, e a nota seguinte repetia sozinha.
+      // Memória que aponta para outro tipo de mercadoria sem nenhuma palavra em comum não vale:
+      // o item chega sem vínculo na conferência e alguém decide.
+      const plaus = sugestaoVinculoPlausivel(
+        { descricao: item.description, ncm: item.ncm ?? null, gtin: item.gtin ?? null },
+        { nome: bySupplierCode.produto.nome, ncm: bySupplierCode.produto.ncm, gtin: bySupplierCode.produto.gtin }
+      );
+      if (plaus.plausivel) {
+        return { product: bySupplierCode.produto, confidence: 98, review: false };
+      }
     }
   }
 
@@ -422,7 +434,11 @@ async function matchProduct(tx: Prisma.TransactionClient, scope: TenantScope, fo
       codigoFornecedor: item.supplierCode,
       vinculadoAOutroFornecedor: Boolean(vinculoDeOutro)
     });
-    if (avaliacao.aceitar) {
+    const plausSku = sugestaoVinculoPlausivel(
+      { descricao: item.description, ncm: item.ncm ?? null, gtin: item.gtin ?? null },
+      { nome: bySku.nome, ncm: bySku.ncm, gtin: bySku.gtin }
+    );
+    if (avaliacao.aceitar && plausSku.plausivel) {
       return { product: bySku, confidence: avaliacao.confianca, review: avaliacao.revisar };
     }
     // Recusado de propósito: melhor o item chegar sem vínculo na conferência do que entrar
@@ -1221,7 +1237,8 @@ export async function processFiscalEntry(
           id: true,
           precoCusto: true,
           custoMedio: true,
-          cfop: true
+          cfop: true,
+          ncm: true
         }
       });
 
@@ -1296,8 +1313,11 @@ export async function processFiscalEntry(
           ultimoCusto: custoUnitConv,
           precoCusto: custoUnitConv,
           custoMedio: weightedAverageCost,
-          ncm: item.ncm,
-          cest: item.cest,
+          // O cadastro aprende o NCM com as compras — mas só dentro do mesmo tipo de mercadoria
+          // (mesma posição, 4 primeiros dígitos). Um vínculo errado (carregador lançado em "BRITA")
+          // gravava o NCM do carregador na BRITA; a sugestão de vínculo via então "BRITA, NCM de
+          // carregador" e mandava o próximo carregador para lá. Erro alimentando erro.
+          ...(mesmaPosicaoNcm(product.ncm, item.ncm) ? { ncm: item.ncm, cest: item.cest } : {}),
           ...(definirCfop ? { cfop: cfopVenda } : {}),
           ...(definirEmbalagem ? { unidadeCompra: item.unidade, fatorConversaoCompra: fatorConv } : {})
         }
@@ -1864,6 +1884,11 @@ type FiscalEntryItemLinkInput = {
    * inventário. Quem chama assume isso e avisa o usuário.
    */
   correcaoFiscal?: boolean;
+  /**
+   * Junto com `correcaoFiscal`: também leva o SALDO do produto errado para o certo (ou tira/põe,
+   * se a finalidade passou a entrar ou sair do estoque). Sem isto, a correção é só fiscal.
+   */
+  transferirEstoque?: boolean;
 };
 
 type LoadedEntryItem = Prisma.EntradaFiscalItemGetPayload<{ include: { entradaFiscal: true; impostos: true } }>;
@@ -1926,6 +1951,16 @@ export async function applyFinalidadeManual(
   const icms = item.impostos.find((imp) => imp.tributo === "ICMS");
   const st = isSubstituicaoTributaria({ cstIcms: icms?.cst ?? null, csosn: icms?.csosn ?? null });
   const cfopManual = (cfopOverride ?? "").replace(/\D/g, "");
+  // CFOP de entrada começa com 1 (estado), 2 (outro estado) ou 3 (exterior). Antes aceitava
+  // qualquer número de 4 dígitos, e o CFOP do fornecedor (5102, saída) acabou escriturado como
+  // entrada — o SPED saiu com uma entrada de CFOP de saída. Recusa com o motivo, em vez de gravar.
+  if (cfopManual.length === 4 && !/^[123]/.test(cfopManual)) {
+    throw new Error(
+      `CFOP ${cfopManual} é de saída. Numa entrada o CFOP começa com 1 (mesmo estado), 2 (outro estado) ` +
+        `ou 3 (exterior) — o CFOP que vem na nota é o do fornecedor, não o seu. Deixe o campo em branco ` +
+        `para o sistema derivar pela finalidade.`
+    );
+  }
   const cfopEntrada = cfopManual.length === 4 ? cfopManual : resolveCfopEntrada(finalidade, { interestadual, st });
   const movimentaEstoque = finalidadeMovimentaEstoque(finalidade);
 
@@ -2069,6 +2104,46 @@ async function updateFiscalEntryItemLinkInTransaction(
   input: FiscalEntryItemLinkInput,
   ctx?: LinkBatchContext
 ) {
+  // Correção com transferência de estoque: guarda como o item estava ANTES (produto e se entrava
+  // no estoque), aplica o vínculo/finalidade normalmente e então move a diferença de saldo. Fica
+  // por fora da gravação porque ela tem várias saídas (uso/consumo, SKU novo, produto existente).
+  if (!(input.correcaoFiscal && input.transferirEstoque)) {
+    return gravarVinculoItem(tx, scope, itemId, input, ctx);
+  }
+  const antes = await tx.entradaFiscalItem.findFirst({
+    where: { tenantId: scope.tenantId, empresaId: scope.empresaId, id: itemId },
+    select: {
+      produtoId: true,
+      movimentaEstoque: true,
+      entradaFiscal: { select: { id: true, numero: true, status: true } }
+    }
+  });
+  const resultado = await gravarVinculoItem(tx, scope, itemId, input, ctx);
+  const processada = antes && antes.entradaFiscal.status !== "AGUARDANDO_CONFERENCIA" && antes.entradaFiscal.status !== "CONFERIDA";
+  if (antes && processada) {
+    const depois = await tx.entradaFiscalItem.findFirst({
+      where: { id: itemId },
+      select: { id: true, produtoId: true, movimentaEstoque: true, quantidade: true, fatorConversao: true, valorUnitario: true, valorTotal: true }
+    });
+    if (depois) {
+      await transferirEstoqueDoItem(tx, scope, {
+        item: depois,
+        entrada: { id: antes.entradaFiscal.id, numero: antes.entradaFiscal.numero },
+        de: { produtoId: antes.produtoId, movimentava: antes.movimentaEstoque },
+        para: { produtoId: depois.produtoId, movimenta: depois.movimentaEstoque }
+      });
+    }
+  }
+  return resultado;
+}
+
+async function gravarVinculoItem(
+  tx: Prisma.TransactionClient,
+  scope: TenantScope,
+  itemId: string,
+  input: FiscalEntryItemLinkInput,
+  ctx?: LinkBatchContext
+) {
     const item = ctx?.itemCache?.get(itemId) ?? await tx.entradaFiscalItem.findFirst({
       where: {
         tenantId: scope.tenantId,
@@ -2139,7 +2214,9 @@ async function updateFiscalEntryItemLinkInTransaction(
     if (input.criarNovoSku) {
       // Insumo (industrialização/material de serviço) vira SKU mas não é vendido — não exige preço.
       const ehInsumoSku = finalidadeEhInsumo(input.finalidade ?? item.finalidade);
-      if (!ehInsumoSku && (!input.precoVenda || input.precoVenda <= 0)) {
+      // Na correção fiscal a mercadoria já foi comprada e lançada — o preço de venda é decisão de
+      // cadastro, feita depois. Exigir aqui travaria a correção de um código de item no SPED.
+      if (!ehInsumoSku && !input.correcaoFiscal && (!input.precoVenda || input.precoVenda <= 0)) {
         throw new Error("Informe o preço de venda para criar um novo SKU.");
       }
 
@@ -2421,12 +2498,32 @@ export async function suggestFiscalEntryLinksWithAi(scope: TenantScope, entradaF
 
   const suggestions = extractJsonArray(content);
 
-  return suggestions.map((suggestion) => ({
-    itemId: String(suggestion.itemId),
-    produtoId: suggestion.produtoId ? String(suggestion.produtoId) : null,
-    confianca: Number(suggestion.confianca) || 0,
-    motivo: String(suggestion.motivo || "")
-  }));
+  // A IA escolhe sempre "o menos pior" da lista, mesmo quando o produto certo não está nela — foi
+  // assim que Mini CPU, ARLA e caixa de aterramento foram parar em BRITA, ANEL e CIMENTO. Sugestão
+  // de produto de outro tipo de mercadoria, sem nenhuma palavra em comum com o item, é descartada.
+  const itemPorId = new Map(entrada.itens.map((i) => [i.id, i]));
+  const produtoPorId = new Map(products.map((p) => [p.id, p]));
+  return suggestions.map((suggestion) => {
+    const itemId = String(suggestion.itemId);
+    const produtoId = suggestion.produtoId ? String(suggestion.produtoId) : null;
+    const item = itemPorId.get(itemId);
+    const produto = produtoId ? produtoPorId.get(produtoId) : undefined;
+    if (item && produto) {
+      const plaus = sugestaoVinculoPlausivel(
+        { descricao: item.descricaoFornecedor, ncm: item.ncm, gtin: item.gtin },
+        { nome: produto.nome, ncm: produto.ncm, gtin: produto.gtin }
+      );
+      if (!plaus.plausivel) {
+        return { itemId, produtoId: null, confianca: 0, motivo: `Sugestão descartada: ${plaus.motivo}.` };
+      }
+    }
+    return {
+      itemId,
+      produtoId,
+      confianca: Number(suggestion.confianca) || 0,
+      motivo: String(suggestion.motivo || "")
+    };
+  });
 }
 
 function extractFinalidadeArray(content: string) {

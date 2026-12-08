@@ -30,6 +30,7 @@ export async function PUT(request: Request) {
         fatorConversao?: number | null;
         unidadeVenda?: string | null;
         correcaoFiscal?: boolean;
+        transferirEstoque?: boolean;
       }>;
       /** Produtos cujo NCM deve ser recalculado depois da correção (ver use-case). */
       recalcularNcmDe?: string[];
@@ -48,7 +49,8 @@ export async function PUT(request: Request) {
       cfopEntrada: link.cfopEntrada ?? null,
       fatorConversao: typeof link.fatorConversao === "number" && link.fatorConversao > 0 ? link.fatorConversao : null,
       unidadeVenda: link.unidadeVenda?.trim() || null,
-      correcaoFiscal: Boolean(link.correcaoFiscal)
+      correcaoFiscal: Boolean(link.correcaoFiscal),
+      transferirEstoque: Boolean(link.correcaoFiscal && link.transferirEstoque)
     })) ?? [];
 
     if (!links.length) {
@@ -60,7 +62,8 @@ export async function PUT(request: Request) {
     // Na correção que cria produto novo, os produtos que perdem itens são descobertos ANTES de
     // aplicar — depois a memória fornecedor+código já aponta para o produto novo e não dá mais
     // para saber de onde o item saiu.
-    const idsCriandoProduto = links.filter((l) => l.correcaoFiscal && l.criarNovoSku).map((l) => l.itemId);
+    // Toda correção pode tirar itens de um produto: tanto criar um novo quanto apontar para outro.
+    const idsCriandoProduto = links.filter((l) => l.correcaoFiscal && (l.criarNovoSku || l.produtoId)).map((l) => l.itemId);
     const afetados = await produtosAfetadosPelaCorrecao(scope, idsCriandoProduto);
 
     const result = await updateFiscalEntryItemLinks(scope, links);

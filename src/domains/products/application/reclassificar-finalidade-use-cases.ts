@@ -5,7 +5,7 @@ import type { TenantScope } from "@/lib/auth/dev-session";
 import { scopedByTenantCompany } from "@/lib/auth/dev-session";
 import { createAuditLog } from "@/lib/audit/audit-service";
 import { finalidadeMovimentaEstoque } from "@/domains/fiscal/finalidade-entrada";
-import { custoMedioApos } from "./custo-medio";
+import { ajustarEstoqueItem, DEPOSITO_PADRAO_ENTRADA } from "./estoque-ajuste";
 import { applyFinalidadeManual } from "./fiscal-entry-use-cases";
 
 /**
@@ -43,7 +43,6 @@ export type ImpactoReclassificacao = {
   competenciaSped: string | null;
 };
 
-const DEPOSITO_PADRAO = "Galpão LEM-1 · Estoque geral";
 
 /**
  * Diz o que vai acontecer ANTES de acontecer, para a tela avisar o usuário.
@@ -98,93 +97,6 @@ export async function simularReclassificacao(
     exigeRetificacaoSped,
     competenciaSped
   };
-}
-
-/** Ajuste de estoque da reclassificação: tira ou devolve a quantidade da nota, refazendo o custo médio. */
-async function ajustarEstoque(
-  tx: Prisma.TransactionClient,
-  scope: TenantScope,
-  args: {
-    produtoId: string;
-    depositoId: string;
-    quantidade: number;
-    custoUnitario: number;
-    custoTotal: number;
-    remover: boolean;
-    entradaId: string;
-    itemId: string;
-    sku: string;
-    permiteNegativo: boolean;
-    custoMedioAtual: number;
-    descricao: string;
-  }
-) {
-  const chave = {
-    tenantId_empresaId_produtoId_depositoId_controleKey: {
-      tenantId: scope.tenantId,
-      empresaId: scope.empresaId,
-      produtoId: args.produtoId,
-      depositoId: args.depositoId,
-      controleKey: "SEM_CONTROLE"
-    }
-  };
-
-  const saldo = await tx.estoqueSaldo.findUnique({ where: chave });
-  const anterior = Number(saldo?.quantidade ?? 0);
-  const delta = args.remover ? -args.quantidade : args.quantidade;
-  const posterior = anterior + delta;
-
-  if (posterior < 0 && !args.permiteNegativo) {
-    throw new ReclassificacaoError(
-      `Saldo insuficiente para tirar o SKU ${args.sku} do estoque (saldo ${anterior}, precisa de ${args.quantidade}). ` +
-        "O item provavelmente já foi vendido ou consumido — nesse caso o custo da saída saiu pela finalidade antiga " +
-        "e a correção precisa ser feita pelo estorno da entrada."
-    );
-  }
-
-  // Custo médio ponderado — a conta fica em `custo-medio.ts`, onde é testada.
-  const custoMedio = custoMedioApos({
-    saldoAnterior: anterior,
-    custoMedioAnterior: args.custoMedioAtual,
-    quantidade: args.quantidade,
-    custoUnitario: args.custoUnitario,
-    remover: args.remover
-  });
-
-  await tx.estoqueSaldo.upsert({
-    where: chave,
-    update: { quantidade: posterior },
-    create: {
-      tenantId: scope.tenantId,
-      empresaId: scope.empresaId,
-      produtoId: args.produtoId,
-      depositoId: args.depositoId,
-      controleKey: "SEM_CONTROLE",
-      quantidade: posterior
-    }
-  });
-
-  await tx.estoqueMovimento.create({
-    data: {
-      tenantId: scope.tenantId,
-      empresaId: scope.empresaId,
-      produtoId: args.produtoId,
-      depositoId: args.depositoId,
-      tipo: "AJUSTE",
-      quantidade: delta,
-      saldoAntes: anterior,
-      saldoDepois: posterior,
-      custoUnitario: args.custoUnitario,
-      custoTotal: args.remover ? -args.custoTotal : args.custoTotal,
-      documentoTipo: "RECLASSIFICACAO_FINALIDADE",
-      documentoId: args.entradaId,
-      // Idempotência por item + sentido: reclassificar de ida e volta gera dois movimentos distintos.
-      idempotencyKey: `reclass-finalidade:${args.itemId}:${args.remover ? "saida" : "entrada"}:${Date.now()}`,
-      observacoes: args.descricao
-    }
-  });
-
-  await tx.produto.update({ where: { id: args.produtoId }, data: { custoMedio } });
 }
 
 /**
@@ -244,12 +156,12 @@ export async function reclassificarFinalidadeItem(
           );
         }
         const deposito = await tx.deposito.findFirst({
-          where: { tenantId: scope.tenantId, empresaId: scope.empresaId, nome: DEPOSITO_PADRAO },
+          where: { tenantId: scope.tenantId, empresaId: scope.empresaId, nome: DEPOSITO_PADRAO_ENTRADA },
           select: { id: true }
         });
         if (!deposito) throw new ReclassificacaoError("Depósito padrão da entrada fiscal não encontrado.");
 
-        await ajustarEstoque(tx, scope, {
+        await ajustarEstoqueItem(tx, scope, {
           produtoId: item.produtoId,
           depositoId: deposito.id,
           quantidade,
@@ -264,7 +176,8 @@ export async function reclassificarFinalidadeItem(
           descricao:
             `Reclassificação de finalidade (${item.finalidade ?? "—"} → ${novaFinalidade}) ` +
             `na NF-e ${entrada.numero || entrada.chaveAcesso || entrada.id}` +
-            (opcoes?.motivo?.trim() ? `. Motivo: ${opcoes.motivo.trim()}` : "")
+            (opcoes?.motivo?.trim() ? `. Motivo: ${opcoes.motivo.trim()}` : ""),
+          documentoTipo: "RECLASSIFICACAO_FINALIDADE"
         });
       }
 

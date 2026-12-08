@@ -57,6 +57,8 @@ export function CorrigirEntradasWorkspace() {
   const [de, setDe] = useState("");
   const [para, setPara] = useState("");
   const [aplicando, setAplicando] = useState(false);
+  // Leva também o saldo do produto errado para o certo. Desligado = correção só fiscal.
+  const [transferirEstoque, setTransferirEstoque] = useState(true);
 
   const varrer = useCallback(async () => {
     setCarregando(true);
@@ -97,8 +99,10 @@ export function CorrigirEntradasWorkspace() {
     if (!alvo.length) return;
     const ok = window.confirm(
       `Corrigir ${alvo.length} item(ns) marcado(s), tirando cada um do produto errado?\n\n` +
-        "Isto corrige o lado FISCAL: código do item no SPED, NCM, CFOP e crédito de imposto.\n" +
-        "O saldo de estoque continua lançado no produto antigo e precisa ser acertado por inventário."
+        "Corrige o código do item no SPED, NCM, CFOP e crédito de imposto.\n" +
+        (transferirEstoque
+          ? "O saldo também sai do produto errado e vai para o certo."
+          : "O saldo de estoque continua no produto antigo e precisa ser acertado por inventário.")
     );
     if (!ok) return;
     setAplicando(true);
@@ -116,7 +120,8 @@ export function CorrigirEntradasWorkspace() {
             // serviço, industrialização) e portanto dispensa preço de venda. Sem mandá-la, o
             // gravador trata como item de revenda e exige preço que esta mercadoria não tem.
             finalidade: d.finalidade,
-            correcaoFiscal: true
+            correcaoFiscal: true,
+            transferirEstoque
           })),
           // Os produtos que estavam recebendo tudo ficam com o NCM dos itens que sobraram neles.
           recalcularNcmDe: Array.from(new Set(alvo.map((d) => d.produtoId).filter(Boolean)))
@@ -288,6 +293,12 @@ export function CorrigirEntradasWorkspace() {
       <section className="erp-card" style={{ padding: 14 }}>
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <h3 style={{ margin: 0 }}>Itens que parecem vinculados ao produto errado</h3>
+          {divergencias.length > 0 && (
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+              <input type="checkbox" checked={transferirEstoque} onChange={(e) => setTransferirEstoque(e.target.checked)} disabled={aplicando} />
+              Levar também o estoque para o produto certo
+            </label>
+          )}
           {divergencias.length > 0 && (
             <button type="button" className="btn-erp primary sm" onClick={() => void corrigirVinculos()} disabled={aplicando || marcados.size === 0}>
               {aplicando ? "Corrigindo…" : `Criar produto próprio para ${marcados.size} item(ns)`}

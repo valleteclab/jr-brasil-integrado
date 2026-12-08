@@ -419,12 +419,20 @@ export async function carregarSpedInput(scope: TenantScope, params: CarregarSped
       // (ou 60 quando a mercadoria veio com ICMS-ST retido) e valores zerados.
       const icmsRecuperavel = Boolean(icms?.recuperavel);
       const veioComSt = icms?.cst === "60" || icms?.csosn === "500";
-      const cstEntrada = icmsRecuperavel ? icms?.cst ?? "00" : veioComSt ? "60" : "90";
+      // CST 61 — combustível com ICMS monofásico já recolhido na cadeia (diesel, gasolina). É o
+      // equivalente monofásico do 60 e tem CST próprio na tabela desde 2023: escriturar como 90
+      // (o que se fazia antes) apaga a informação de que o imposto já foi pago.
+      const monofasicoRetido = icms?.cst === "61";
+      const cstEntrada = icmsRecuperavel ? icms?.cst ?? "00" : monofasicoRetido ? "61" : veioComSt ? "60" : "90";
 
       // Fornecedor do Simples (art. 23 LC 123): sem destaque de ICMS, mas o XML traz o crédito
       // permitido em pCredSN/vCredICMSSN — colunas próprias do imposto (entradas novas) ou
       // dadosOriginais (entradas importadas antes do campo existir). Escritura com CST 90.
       const dadosIcms = (icms?.dadosOriginais ?? {}) as Record<string, unknown>;
+      // Origem da mercadoria (1º dígito do CST) como veio no XML: 0 nacional, 1/2 importada,
+      // 3..8 nacional com conteúdo importado. Antes as entradas saíam todas com origem 0 — um
+      // celular importado (origem 4) virava nacional no SPED.
+      const origemEntrada = typeof dadosIcms.orig === "string" || typeof dadosIcms.orig === "number" ? String(dadosIcms.orig) : null;
       const credSNValor = num(icms?.valorCredSn) || num(dadosIcms.vCredICMSSN);
       const credSNAliq = num(icms?.aliquotaCredSn) || num(dadosIcms.pCredSN);
       const liquidoItem = round2(num(item.valorTotal) - num(item.valorDesconto));
@@ -438,12 +446,22 @@ export async function carregarSpedInput(scope: TenantScope, params: CarregarSped
           `${rotulo}, item ${item.itemNumero}: crédito de ICMS do Simples Nacional (LC 123, art. 23) apropriado — R$ ${credSNValor.toFixed(2).replace(".", ",")} (${credSNAliq.toFixed(2).replace(".", ",")}%).`
         );
       }
-      const cfopEntradaItem = (item.cfopEntradaDerivado ?? "").replace(/\D/g, "") || espelharCfopEntrada(item.cfop);
+      const cfopGravado = (item.cfopEntradaDerivado ?? "").replace(/\D/g, "");
+      // Entrada com CFOP de saída (5/6/7) é dado inválido — veio de CFOP digitado à mão antes da
+      // trava. Espelha para o grupo de entrada e avisa, em vez de gerar um C170 que o PVA recusa.
+      const cfopGravadoDeSaida = /^[567]/.test(cfopGravado);
+      if (cfopGravadoDeSaida) {
+        avisos.push(
+          `${rotulo}, item ${item.itemNumero}: CFOP de entrada gravado como ${cfopGravado} (que é de saída) — escriturado como ${espelharCfopEntrada(cfopGravado)}. Corrija a finalidade/CFOP do item.`
+        );
+      }
+      const cfopEntradaItem =
+        (cfopGravadoDeSaida ? espelharCfopEntrada(cfopGravado) : cfopGravado) || espelharCfopEntrada(item.cfop);
       const antecipacaoParcial = calcularAntecipacaoParcial({
         ativa: Boolean(spedConfig?.antecipacaoParcialAtiva),
         finalidade: item.finalidade ?? "REVENDA",
         cfopEntrada: cfopEntradaItem,
-        st: veioComSt,
+        st: veioComSt || monofasicoRetido,
         base: round2(num(item.valorTotal) - num(item.valorDesconto)),
         aliquotaDestacada: num(icms?.aliquota),
         ufFornecedor: entrada.fornecedor?.uf ?? null,
@@ -478,7 +496,7 @@ export async function carregarSpedInput(scope: TenantScope, params: CarregarSped
         valorDesconto: num(item.valorDesconto),
         movimentaEstoque: item.movimentaEstoque,
         cfop: cfopEntradaItem,
-        cstIcms: aplicaCredSN ? cstIcms3(null, "90", null) : cstIcms3(null, cstEntrada, null),
+        cstIcms: aplicaCredSN ? cstIcms3(origemEntrada, "90", null) : cstIcms3(origemEntrada, cstEntrada, null),
         baseIcms: aplicaCredSN ? liquidoItem : icmsRecuperavel ? num(icms?.baseCalculo) : 0,
         aliquotaIcms: aplicaCredSN ? credSNAliq : icmsRecuperavel ? num(icms?.aliquota) : 0,
         valorIcms: aplicaCredSN ? credSNValor : icmsRecuperavel ? num(icms?.valor) : 0,
