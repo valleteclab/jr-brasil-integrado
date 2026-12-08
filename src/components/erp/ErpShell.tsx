@@ -67,7 +67,8 @@ const groups: ErpNavGroup[] = [
       { label: "Compras", href: "/erp/compras", icon: "🚚", badgeKey: "compras" },
       { label: "Estoque", href: "/erp/estoque", icon: "📦", badgeKey: "estoque", danger: true },
       { label: "Fornecedores", href: "/erp/fornecedores", icon: "🏭" },
-      { label: "Notas de entrada", href: "/erp/entradas-fiscais", icon: "📥" }
+      { label: "Notas de entrada", href: "/erp/entradas-fiscais", icon: "📥" },
+      { label: "Agente operador", href: "/erp/agente-operador", icon: "🤖", modulo: "entradas-fiscais" }
     ]
   },
   {

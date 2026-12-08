@@ -226,6 +226,7 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
 
 | Data | Commit | Status | Resumo |
 | --- | --- | --- | --- |
+| 2026-12-08 | A gerar | Em andamento | Agente operador (1a rotina: entrada de notas): importa sozinho as NF-e recebidas na distribuicao (XML completo ja salvo, so as destinadas a empresa) e lanca as de alta confianca (estoque + contas a pagar pelas duplicatas); o resto vira pendencia com o motivo. Painel em ERP -> Agente operador (ligar, teto por nota, data inicial, WhatsApp, rodar agora, desfazer = estorno), aviso no sino e resumo por WhatsApp. Cron `/api/cron/agente-operador` (CRON_SECRET). Migration aditiva `20261209120000_agente_operador`. Entrada fiscal usa o deposito padrao da empresa (antes fixo "Galpao LEM-1"/BA) e o estorno volta ao deposito em que lancou; perfil fiscal so aceita NCM da mesma posicao. |
 | 2026-12-08 | 4e43a2c | Concluído | OAuth 2.1 no MCP (descoberta RFC 9728/8414, registro dinamico RFC 7591, PKCE S256, refresh rotativo, revogacao, consentimento sobre o login do ERP, desconectar em Configuracoes -> IA) para conectar claude.ai e ChatGPT sem chave. Migration aditiva `20261208120000_oauth_mcp`. Comentarios nos 155 handlers do ERP sem descricao (commit e24f9a4, so comentarios). |
 | 2026-12-07 | 8c53bfb | Concluído | MCP opera o sistema inteiro: ferramentas erp_listar_operacoes/erp_consultar/erp_executar executam as proprias rotas /api/erp/** (249 rotas, ~310 operacoes: entradas, manifestacao, SPED, apuracoes, NF-e/NFC-e/NFS-e/MDF-e, financeiro, OFX, cadastros, configuracoes) com a sessao do usuario dono da chave. Migration aditiva `20261207120000_chave_api_agente_usuario`. Corrige o escopo MCP sem ambiente fiscal (empresa em producao via listas vazias). Guia: docs/MCP.md. |
 | 2026-12-08 | (dados) | Concluido | Correcao de dados Valleteclab nov/2026 (relatorio da contadora de 07/12), com o codigo real e transferencia de estoque: 15 itens revinculados (mini PCs para PRD-000044; carregador, fonte 90W, ferrolho, pinus, caixa e ARLA com produto proprio; bracadeira/brocas de uso e consumo desvinculadas; NF 36676 CFOP 5102->1102; NF 4051430 diesel 1553->1653), 5 itens de material de servico 1126->1128, NCM reposto em 7 produtos contaminados. Backup: /root/backups/correcao-valleteclab-nov-2026-12-08/ na VPS. Pendente do usuario: lancar as 17 NF-e recebidas e regerar o SPED de novembro. |
@@ -1392,7 +1393,7 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
     - rejeição de cancelamento/CC-e é gravada e depois desfeita pelo rollback da transação (o motivo da SEFAZ se perde);
     - `syncNotaFiscalStatus` marca CANCELADA sem o estorno da venda;
     - MDF-e numera por max+1 contando rejeitados e não checa o prazo de 24h no cancelamento;
-    - `processFiscalEntry` lança no depósito fixo "Galpão LEM-1" (BA) e sobrescreve NCM/CEST do produto;
+    - ~~`processFiscalEntry` lança no depósito fixo "Galpão LEM-1" (BA) e sobrescreve NCM/CEST do produto~~ (corrigido em 2026-12-08, ver "Agente operador");
     - outras receitas do presumido podem ser alteradas em período fechado;
     - distribuição de NFS-e usa o ambiente de emissão, e a de NF-e sempre produção.
   - **Atualização parcial apaga dados** (PUT/POST que substituem tudo):
@@ -1431,3 +1432,45 @@ Este documento acompanha a execução do plano ERP + ecommerce B2B integrado e d
   - `package.json`;
   - `docs/MCP.md`, README, STATUS.
 - Commit/push: `4e43a2c` (comentários em `e24f9a4`), branch `claude/relaxed-sagan-gi3y9u`, PR #37.
+
+## 2026-12-08 — Agente operador (entrada de notas automática)
+
+Pedido do usuário: um agente dentro do sistema que faça sozinho as operações manuais (dar entrada na nota, lançar, vincular com pagamento, SPED), **comunicando** o que fez. Decisões do usuário: primeira rotina = entrada de notas; autonomia = automático já (só com alta confiança, o resto vira pendência); aviso = painel no ERP + WhatsApp.
+
+- **Como funciona (rotina `ENTRADA_NOTAS`)**, a cada ciclo e por empresa com o agente ligado:
+  1. pega os documentos da distribuição DF-e com XML completo já salvo (`resumo=false`, sem evento, `LISTADO`, emitidos a partir de "considerar notas desde"), até 20 por ciclo;
+  2. importa só do XML salvo (`importDistributedNfeFromStoredXml`: não fala com a SEFAZ nem exige certificado; recusa NF-e cujo `<dest>` não é o CNPJ da empresa, ex.: transporte);
+  3. avalia com `avaliarEntradaParaLancamento` (regras puras em `src/domains/agente-operador/entrada-notas-regras.ts`). Lança sozinho só se:
+     - todo item que movimenta estoque está vinculado com confiança ≥ 90 e sem "revisar" (memória fornecedor+código ou GTIN) e tem NCM;
+     - a finalidade de todo item veio do cadastro do produto, de regra De/Para ou foi manual (heurística e IA não bastam);
+     - finalidade é revenda, uso/consumo, industrialização, material de serviço ou combustível (devolução, transferência, retorno, bonificação e imobilizado ficam para uma pessoa);
+     - a nota não é devolução (CFOP x201/x202/x410/x411);
+     - as duplicatas do XML existem, têm vencimento e fecham com o total;
+     - o total está dentro do teto por nota (se configurado);
+  4. lança com o mesmo `processFiscalEntry` da tela (estoque, custo médio, contas a pagar) e audita `AGENTE_OPERADOR_LANCOU`;
+  5. caso contrário, deixa a entrada em conferência e registra uma PENDÊNCIA com todos os motivos.
+- **Nunca cria produto novo** (o lançamento criaria produto para item sem vínculo, e isso exige preço de venda): item desconhecido = pendência.
+- **Cada documento é tratado uma vez**: se a pessoa exclui a entrada (a exclusão devolve o documento para "Notas recebidas"), o agente não reimporta.
+- **Pendências fecham sozinhas** quando a pessoa lança, estorna ou exclui a nota pela tela normal.
+- **Comunicação**: atividade no painel; notificação no sino para quem tem o módulo `entradas-fiscais`; resumo por WhatsApp (provedor configurado da empresa) para o telefone informado. Só atividades novas são avisadas.
+- **Painel** `/erp/agente-operador` (menu Suprimentos → Agente operador): ligar/desligar (só admin), teto por nota, data inicial (ao ligar sem data: 7 dias atrás), WhatsApp, "Rodar agora", lista de pendências/atividades com "Abrir", "Desfazer" (estorna a entrada pelo `reverseFiscalEntry`; vale a regra do estorno, ex.: conta já baixada impede) e "Resolvido/Descartar".
+- **Rotas**:
+  - `GET/PUT /api/erp/agente-operador` (PUT só admin), `POST /api/erp/agente-operador/executar`, `POST /api/erp/agente-operador/atividades/[id]` (`desfazer`/`resolver`/`descartar`). Entram no catálogo do MCP (catálogo regenerado);
+  - `GET|POST /api/cron/agente-operador` com `CRON_SECRET` (header `x-cron-secret` ou `?secret=`).
+- **Modelos** (migration aditiva `20261209120000_agente_operador`): `AgenteOperadorConfig` (uma linha por empresa) e `AgenteOperadorAtividade` (EXECUTADO/PENDENCIA/ERRO/DESFEITO, `@@unique([empresaId, chave])` para não duplicar).
+- **Correções de pré-requisito na entrada fiscal**:
+  - o lançamento usa o depósito padrão da empresa (`Deposito.padrao`, via `getDefaultDeposito`; sem nenhum, cria/usa o "Galpão LEM-1 · Estoque geral" de antes, então empresas existentes não mudam);
+  - estorno, reclassificação de finalidade e troca de vínculo usam o depósito em que a própria entrada lançou (`depositoDaEntrada`), não mais o nome fixo;
+  - o perfil fiscal do produto (`ProdutoFiscal`) segue a mesma regra do cadastro: NCM do XML só substitui se estiver vazio ou for da mesma posição.
+- **Validação**:
+  - `npm run test:agente-operador` passou: 13 casos de regra; com banco, três NF-e na distribuição (lança, pendência, destinatário errado), ciclo repetido sem duplicar, desfazer (estoque volta), pendência fechada ao excluir a nota, não reimporta, isolamento por tenant. Cria e remove os próprios dados;
+  - `npm run test:mcp` passou; tsc ok; lint (2 avisos antigos); build ok;
+  - HTTP no build de produção: painel 200, GET/PUT/executar/ações, 401 sem sessão e sem segredo do cron, validação do telefone.
+- **Para ativar em produção**:
+  1. deploy (migration aditiva roda no start);
+  2. no crontab da VPS, chamar `/api/cron/agente-operador` logo depois do `/api/cron/distribuicao` (ex.: a cada hora, 10 minutos depois), com o mesmo `CRON_SECRET`;
+  3. admin liga em ERP → Agente operador.
+- **Não testado**: envio real do WhatsApp e notas reais da SEFAZ (depende de produção).
+- **Próximas rotinas sugeridas** (não feitas): conciliar contas a pagar com o extrato OFX ("vincular nota com pagamento"), gerar o SPED do mês e avisar, sugerir vínculo por IA nas pendências.
+- **Arquivos**: `src/domains/agente-operador/*`, `src/app/api/erp/agente-operador/**`, `src/app/api/cron/agente-operador/route.ts`, `src/app/erp/agente-operador/page.tsx`, `src/components/erp/AgenteOperadorPainel.tsx`, `src/components/erp/ErpShell.tsx`, `src/lib/services/nfe-distribution.ts`, `src/domains/products/application/{fiscal-entry-use-cases,estoque-ajuste,reclassificar-finalidade-use-cases}.ts`, `scripts/test-agente-operador.ts`, `prisma/schema.prisma`, migration.
+- Commit/push: A gerar.

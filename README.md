@@ -60,6 +60,14 @@ ChatGPT conectam com login OAuth do próprio usuário; Claude Code e Desktop pod
 chave de Gestor gerada em Configurações → IA. Como conectar, segurança e manutenção do
 catálogo: `docs/MCP.md`.
 
+## Agente operador
+
+Faz sozinho rotinas do dia a dia e avisa o que fez (painel ERP → Agente operador, sino e
+WhatsApp). Primeira rotina: entrada das NF-e recebidas da SEFAZ. Só lança notas com vínculo,
+finalidade e duplicatas confiáveis; o resto vira pendência com o motivo, e todo lançamento
+pode ser desfeito. Roda pelo cron `/api/cron/agente-operador` (mesmo `CRON_SECRET` da
+distribuição). Teste: `npm run test:agente-operador`. Detalhes em `STATUS.md` (2026-12-08, "Agente operador").
+
 ## WhatsApp comercial próprio
 
 O painel `/admin/agente-comercial` pode conectar um número exclusivo pela Evolution API

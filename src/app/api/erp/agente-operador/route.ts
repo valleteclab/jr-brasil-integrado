@@ -1,0 +1,68 @@
+import { NextResponse } from "next/server";
+import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
+import { requireAdmin, requireModulo } from "@/lib/auth/session";
+import { authErrorStatus } from "@/lib/auth/http";
+import {
+  AgenteOperadorError,
+  listarAtividadesAgenteOperador,
+  obterConfigAgenteOperador,
+  salvarConfigAgenteOperador
+} from "@/domains/agente-operador/agente-operador-use-cases";
+
+export const dynamic = "force-dynamic";
+
+// Painel do agente operador: configuração da empresa + atividades recentes (o que o agente lançou,
+// o que deixou como pendência e o que falhou). Filtros opcionais: ?tipo=PENDENCIA&status=ABERTA&limite=50.
+export async function GET(request: Request) {
+  try {
+    await requireModulo("entradas-fiscais");
+    const scope = await getDevelopmentTenantScope();
+    const url = new URL(request.url);
+    const [config, atividades] = await Promise.all([
+      obterConfigAgenteOperador(scope),
+      listarAtividadesAgenteOperador(scope, {
+        tipo: url.searchParams.get("tipo") || undefined,
+        status: url.searchParams.get("status") || undefined,
+        limite: Number(url.searchParams.get("limite")) || undefined
+      })
+    ]);
+    return NextResponse.json({ config, ...atividades });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Erro ao carregar o agente operador.";
+    return NextResponse.json({ error: message }, { status: authErrorStatus(error) });
+  }
+}
+
+// Liga/desliga o agente operador e ajusta seus limites (só administrador): ativo, entradaNotas,
+// valorMaximoAuto (teto por nota para lançar sozinho; null = sem teto), processarDesde (AAAA-MM-DD)
+// e whatsappTelefone (recebe o resumo de cada ciclo).
+export async function PUT(request: Request) {
+  try {
+    const session = await requireAdmin();
+    const scope = await getDevelopmentTenantScope();
+    const body = (await request.json().catch(() => ({}))) as {
+      ativo?: unknown;
+      entradaNotas?: unknown;
+      valorMaximoAuto?: unknown;
+      processarDesde?: unknown;
+      whatsappTelefone?: unknown;
+    };
+    const config = await salvarConfigAgenteOperador(scope, session.usuarioId, {
+      ativo: typeof body.ativo === "boolean" ? body.ativo : undefined,
+      entradaNotas: typeof body.entradaNotas === "boolean" ? body.entradaNotas : undefined,
+      valorMaximoAuto:
+        body.valorMaximoAuto === null || body.valorMaximoAuto === ""
+          ? null
+          : body.valorMaximoAuto === undefined
+            ? undefined
+            : Number(body.valorMaximoAuto),
+      processarDesde: body.processarDesde === null ? null : typeof body.processarDesde === "string" ? body.processarDesde : undefined,
+      whatsappTelefone: body.whatsappTelefone === null ? null : typeof body.whatsappTelefone === "string" ? body.whatsappTelefone : undefined
+    });
+    return NextResponse.json({ config });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Erro ao salvar o agente operador.";
+    const status = error instanceof AgenteOperadorError ? 400 : authErrorStatus(error);
+    return NextResponse.json({ error: message }, { status });
+  }
+}

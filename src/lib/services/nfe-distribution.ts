@@ -821,6 +821,77 @@ export async function downloadDistributedNfeDocument(scope: TenantScope, localDo
   return { ...downloaded, filename };
 }
 
+/** CNPJ/CPF do destinatário (<dest>) de um XML de NF-e. */
+export function destinatarioDoXml(xml: string): string | null {
+  const dest = xml.match(/<dest>([\s\S]*?)<\/dest>/)?.[1] ?? "";
+  return dest.match(/<CNPJ>(\d+)<\/CNPJ>/)?.[1] ?? dest.match(/<CPF>(\d+)<\/CPF>/)?.[1] ?? null;
+}
+
+/**
+ * Importa um documento da distribuição usando SÓ o XML completo (procNFe) já guardado no payload —
+ * sem falar com a SEFAZ/ACBr nem exigir certificado. Usado pelo agente operador, que roda depois do
+ * cron de distribuição: o que ainda é só resumo fica para o próximo ciclo (ou para a tela).
+ * Retorna null quando o documento não tem XML completo salvo.
+ */
+export async function importDistributedNfeFromStoredXml(
+  scope: TenantScope,
+  localDocumentId: string
+): Promise<{ entradaFiscalId: string; alreadyImported: boolean } | null> {
+  const doc = await prisma.distribuicaoNfeDocumento.findFirst({
+    where: { id: localDocumentId, tenantId: scope.tenantId, empresaId: scope.empresaId }
+  });
+  if (!doc) throw new NfeDistributionError("Documento de distribuição não encontrado.");
+  if (!doc.chaveAcesso) throw new NfeDistributionError("Documento sem chave de acesso.");
+
+  const existente = await prisma.entradaFiscal.findFirst({
+    where: { tenantId: scope.tenantId, empresaId: scope.empresaId, chaveAcesso: doc.chaveAcesso },
+    select: { id: true, xmlImportacaoId: true }
+  });
+  if (existente) {
+    await prisma.distribuicaoNfeDocumento.update({
+      where: { id: doc.id },
+      data: { status: "IMPORTADO", entradaFiscalId: existente.id, xmlImportacaoId: existente.xmlImportacaoId, ultimoErro: null }
+    });
+    return { entradaFiscalId: existente.id, alreadyImported: true };
+  }
+
+  const payload = doc.payload as { xml?: unknown } | null;
+  const xml = typeof payload?.xml === "string" && (payload.xml.includes("<NFe") || payload.xml.includes("<nfeProc")) ? payload.xml : "";
+  if (!xml) return null;
+
+  try {
+    // A distribuição também entrega notas em que a empresa é só transportadora/autorizada: entrada
+    // fiscal é apenas para NF-e destinada a ela.
+    const empresa = await prisma.empresa.findFirst({
+      where: { id: scope.empresaId, tenantId: scope.tenantId },
+      select: { cnpj: true }
+    });
+    const destinatario = destinatarioDoXml(xml);
+    if (!destinatario || onlyDigits(destinatario) !== onlyDigits(empresa?.cnpj ?? "")) {
+      throw new NfeDistributionError(
+        `NF-e não é destinada a esta empresa (destinatário ${destinatario || "não identificado"}); não vira entrada.`
+      );
+    }
+    const imported = await importNfeXml(scope, xml);
+    const entrada = await prisma.entradaFiscal.findFirst({
+      where: { tenantId: scope.tenantId, empresaId: scope.empresaId, id: imported.id },
+      select: { xmlImportacaoId: true }
+    });
+    await prisma.distribuicaoNfeDocumento.update({
+      where: { id: doc.id },
+      data: { status: "IMPORTADO", entradaFiscalId: imported.id, xmlImportacaoId: entrada?.xmlImportacaoId ?? null, ultimoErro: null }
+    });
+    return { entradaFiscalId: imported.id, alreadyImported: false };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Não foi possível importar o XML distribuído.";
+    await prisma.distribuicaoNfeDocumento.update({
+      where: { id: doc.id },
+      data: { status: "ERRO", ultimoErro: message }
+    }).catch(() => undefined);
+    throw error;
+  }
+}
+
 export async function importDistributedNfe(scope: TenantScope, localDocumentId: string) {
   const runtime = await getProviderRuntime(scope);
   const doc = await prisma.distribuicaoNfeDocumento.findFirst({
