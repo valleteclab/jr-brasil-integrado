@@ -6,6 +6,7 @@ type Config = {
   ativo: boolean;
   entradaNotas: boolean;
   somenteObservar: boolean;
+  dataEntrada: "EMISSAO" | "LANCAMENTO";
   valorMaximoAuto: number | null;
   processarDesde: string | null;
   whatsappTelefone: string | null;
@@ -80,7 +81,7 @@ function moeda(valor: number | null) {
  */
 export function AgenteOperadorPainel() {
   const [config, setConfig] = useState<Config | null>(null);
-  const [form, setForm] = useState({ ativo: false, entradaNotas: true, somenteObservar: false, teto: "", desde: "", telefone: "" });
+  const [form, setForm] = useState({ ativo: false, entradaNotas: true, somenteObservar: false, dataEntrada: "EMISSAO" as Config["dataEntrada"], teto: "", desde: "", telefone: "" });
   const [atividades, setAtividades] = useState<Atividade[]>([]);
   const [pendenciasAbertas, setPendenciasAbertas] = useState(0);
   const [filtro, setFiltro] = useState<Filtro>("todas");
@@ -103,6 +104,7 @@ export function AgenteOperadorPainel() {
           ativo: data.config.ativo,
           entradaNotas: data.config.entradaNotas,
           somenteObservar: data.config.somenteObservar,
+          dataEntrada: data.config.dataEntrada,
           teto: data.config.valorMaximoAuto != null ? String(data.config.valorMaximoAuto) : "",
           desde: data.config.processarDesde ? data.config.processarDesde.slice(0, 10) : "",
           telefone: data.config.whatsappTelefone ?? ""
@@ -131,6 +133,7 @@ export function AgenteOperadorPainel() {
           ativo: form.ativo,
           entradaNotas: form.entradaNotas,
           somenteObservar: form.somenteObservar,
+          dataEntrada: form.dataEntrada,
           valorMaximoAuto: form.teto.trim() === "" ? null : Number(form.teto.replace(",", ".")),
           processarDesde: form.desde || null,
           whatsappTelefone: form.telefone.trim() || null
@@ -256,6 +259,13 @@ export function AgenteOperadorPainel() {
             <label>
               <span>Considerar notas emitidas a partir de</span>
               <input type="date" value={form.desde} onChange={(e) => setForm({ ...form, desde: e.target.value })} />
+            </label>
+            <label>
+              <span>Data de entrada no SPED</span>
+              <select value={form.dataEntrada} onChange={(e) => setForm({ ...form, dataEntrada: e.target.value as Config["dataEntrada"] })}>
+                <option value="EMISSAO">Data de emissão da nota</option>
+                <option value="LANCAMENTO">Dia em que o agente lançou</option>
+              </select>
             </label>
             <label>
               <span>WhatsApp para o resumo (com DDD)</span>

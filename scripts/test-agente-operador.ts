@@ -202,6 +202,9 @@ async function comBanco() {
     const saldoDepois = await prisma.estoqueSaldo.aggregate({ where: { ...scope, produtoId: produto.id }, _sum: { quantidade: true } });
     assert.equal(Number(saldoDepois._sum.quantidade ?? 0) - Number(saldoAntes._sum.quantidade ?? 0), 10, "estoque +10");
 
+    // Data de entrada = emissão (padrão EMISSAO): a nota fica no SPED do mês em que foi emitida.
+    const datas = await prisma.entradaFiscal.findFirst({ where: { id: entradaLancada?.id ?? "" }, select: { recebidaEm: true, emitidaEm: true } });
+    assert.ok(datas?.emitidaEm && datas.recebidaEm?.getTime() === datas.emitidaEm.getTime(), "recebidaEm = emitidaEm");
     const entradaPendente = await prisma.entradaFiscal.findFirst({ where: { id: docsDepois[1].entradaFiscalId ?? "" } });
     assert.equal(entradaPendente?.status, "AGUARDANDO_CONFERENCIA");
 

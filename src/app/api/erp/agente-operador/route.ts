@@ -39,7 +39,8 @@ export async function GET(request: Request) {
 }
 
 // Liga/desliga o agente operador e ajusta seus limites (só administrador): ativo, entradaNotas,
-// somenteObservar (true = só analisa e mostra o que faria, sem gravar nada; padrão ao ativar),
+// dataEntrada ("EMISSAO" = a nota entra no SPED do mês em que foi emitida; "LANCAMENTO" = do dia em
+// que o agente importou), somenteObservar (true = só analisa e mostra o que faria, sem gravar nada; padrão ao ativar),
 // valorMaximoAuto (teto por nota para lançar sozinho; null = sem teto), processarDesde (AAAA-MM-DD)
 // e whatsappTelefone (recebe o resumo de cada ciclo).
 export async function PUT(request: Request) {
@@ -51,6 +52,7 @@ export async function PUT(request: Request) {
       ativo?: unknown;
       entradaNotas?: unknown;
       somenteObservar?: unknown;
+      dataEntrada?: unknown;
       valorMaximoAuto?: unknown;
       processarDesde?: unknown;
       whatsappTelefone?: unknown;
@@ -59,6 +61,7 @@ export async function PUT(request: Request) {
       ativo: typeof body.ativo === "boolean" ? body.ativo : undefined,
       entradaNotas: typeof body.entradaNotas === "boolean" ? body.entradaNotas : undefined,
       somenteObservar: typeof body.somenteObservar === "boolean" ? body.somenteObservar : undefined,
+      dataEntrada: body.dataEntrada === "EMISSAO" || body.dataEntrada === "LANCAMENTO" ? body.dataEntrada : undefined,
       valorMaximoAuto:
         body.valorMaximoAuto === null || body.valorMaximoAuto === ""
           ? null

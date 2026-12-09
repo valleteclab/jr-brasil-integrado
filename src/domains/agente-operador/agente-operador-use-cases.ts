@@ -42,10 +42,13 @@ export async function assertAgenteOperadorLiberado(scope: TenantScope): Promise<
   if (!(await agenteOperadorLiberado(scope.tenantId))) throw new ModuloBloqueadoError("agenteOperadorHabilitado");
 }
 
+export type DataEntrada = "EMISSAO" | "LANCAMENTO";
+
 export type AgenteOperadorConfigDto = {
   ativo: boolean;
   entradaNotas: boolean;
   somenteObservar: boolean;
+  dataEntrada: DataEntrada;
   valorMaximoAuto: number | null;
   processarDesde: string | null;
   whatsappTelefone: string | null;
@@ -57,6 +60,7 @@ function configDto(cfg: {
   ativo: boolean;
   entradaNotas: boolean;
   somenteObservar: boolean;
+  dataEntrada: string;
   valorMaximoAuto: Prisma.Decimal | null;
   processarDesde: Date | null;
   whatsappTelefone: string | null;
@@ -67,6 +71,7 @@ function configDto(cfg: {
     ativo: cfg?.ativo ?? false,
     entradaNotas: cfg?.entradaNotas ?? true,
     somenteObservar: cfg?.somenteObservar ?? false,
+    dataEntrada: cfg?.dataEntrada === "LANCAMENTO" ? "LANCAMENTO" : "EMISSAO",
     valorMaximoAuto: cfg?.valorMaximoAuto != null ? Number(cfg.valorMaximoAuto) : null,
     processarDesde: cfg?.processarDesde?.toISOString() ?? null,
     whatsappTelefone: cfg?.whatsappTelefone ?? null,
@@ -86,6 +91,7 @@ export type SalvarConfigInput = {
   ativo?: boolean;
   entradaNotas?: boolean;
   somenteObservar?: boolean;
+  dataEntrada?: DataEntrada;
   valorMaximoAuto?: number | null;
   processarDesde?: string | null;
   whatsappTelefone?: string | null;
@@ -96,6 +102,9 @@ export async function salvarConfigAgenteOperador(
   usuarioId: string,
   input: SalvarConfigInput
 ): Promise<AgenteOperadorConfigDto> {
+  if (input.dataEntrada !== undefined && input.dataEntrada !== "EMISSAO" && input.dataEntrada !== "LANCAMENTO") {
+    throw new AgenteOperadorError("Data de entrada inválida (use EMISSAO ou LANCAMENTO).");
+  }
   if (input.valorMaximoAuto != null && !(Number(input.valorMaximoAuto) >= 0)) {
     throw new AgenteOperadorError("Teto por nota inválido.");
   }
@@ -127,6 +136,7 @@ export async function salvarConfigAgenteOperador(
     ativo: input.ativo,
     entradaNotas: input.entradaNotas,
     somenteObservar: input.somenteObservar,
+    dataEntrada: input.dataEntrada,
     valorMaximoAuto: input.valorMaximoAuto === undefined ? undefined : input.valorMaximoAuto,
     processarDesde: processarDesde !== undefined ? processarDesde : desdePadrao,
     whatsappTelefone: telefone,
@@ -690,7 +700,7 @@ function retratoItens(entrada: EntradaParaAvaliar, margens: Margens = { vista: n
   }));
 }
 
-type ConfigRotina = { valorMaximoAuto: number | null; processarDesde: Date | null; somenteObservar?: boolean };
+type ConfigRotina = { valorMaximoAuto: number | null; processarDesde: Date | null; somenteObservar?: boolean; dataEntrada?: DataEntrada };
 
 /**
  * Documentos da distribuição ainda sem entrada que a rotina deve olhar neste ciclo. Os que já
@@ -849,6 +859,20 @@ export async function executarRotinaEntradaNotas(
       if (importado.alreadyImported) continue;
       entradaFiscalId = importado.entradaFiscalId;
       resultado.importadas++;
+      // Competência no SPED: a importação grava "recebida hoje"; com EMISSAO a entrada fica no mês
+      // em que a nota foi emitida (o atraso em lançar não empurra a nota para o mês seguinte).
+      if ((cfg.dataEntrada ?? "EMISSAO") === "EMISSAO") {
+        const emitida = await prisma.entradaFiscal.findFirst({
+          where: { id: entradaFiscalId, tenantId: scope.tenantId, empresaId: scope.empresaId },
+          select: { emitidaEm: true }
+        });
+        if (emitida?.emitidaEm) {
+          await prisma.entradaFiscal.updateMany({
+            where: { id: entradaFiscalId, tenantId: scope.tenantId, empresaId: scope.empresaId },
+            data: { recebidaEm: emitida.emitidaEm }
+          });
+        }
+      }
     } catch (error) {
       resultado.erros++;
       const titulo = `Não consegui importar a NF-e de ${doc.emitenteNome ?? "fornecedor"}`;
@@ -1014,7 +1038,8 @@ export async function executarCicloEmpresa(scope: TenantScope): Promise<Resultad
       resultado = await executarRotinaEntradaNotas(escopo, {
         valorMaximoAuto: cfg.valorMaximoAuto != null ? Number(cfg.valorMaximoAuto) : null,
         processarDesde: cfg.processarDesde,
-        somenteObservar: cfg.somenteObservar
+        somenteObservar: cfg.somenteObservar,
+        dataEntrada: cfg.dataEntrada === "LANCAMENTO" ? "LANCAMENTO" : "EMISSAO"
       });
     }
   } catch (error) {
