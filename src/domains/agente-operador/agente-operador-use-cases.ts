@@ -392,7 +392,127 @@ export async function confirmarPendencia(
       payload: { atividadeId: atividade.id, total }
     });
   });
+
+  // O que a pessoa confirmou virou memória (fornecedor + código → produto, finalidade do produto):
+  // as outras pendências do MESMO fornecedor que dependiam disso são lançadas agora, sem novo clique.
+  const cfg = await prisma.agenteOperadorConfig.findFirst({
+    where: { tenantId: scope.tenantId, empresaId: scope.empresaId },
+    select: { valorMaximoAuto: true }
+  });
+  const aprendidas = entrada.fornecedorId
+    ? await lancarPendenciasAprendidas(scope, {
+        fornecedorId: entrada.fornecedorId,
+        valorMaximo: cfg?.valorMaximoAuto != null ? Number(cfg.valorMaximoAuto) : null
+      })
+    : { lancadas: 0, titulos: [] };
   publishRealtime(scope, "fiscal");
+  return { outrasLancadas: aprendidas.lancadas };
+}
+
+/**
+ * Pendências que ficaram resolvíveis porque o sistema APRENDEU (uma pessoa confirmou ou lançou
+ * outra nota do mesmo fornecedor): itens sem produto ganham o vínculo da memória fornecedor+código,
+ * a finalidade igual à do cadastro do produto passa a valer como confirmada, e a nota é reavaliada
+ * com as mesmas regras do lançamento automático (inclusive o teto). Se passar, o agente lança.
+ */
+async function lancarPendenciasAprendidas(
+  scope: TenantScope,
+  opts: { fornecedorId?: string; valorMaximo: number | null }
+): Promise<{ lancadas: number; titulos: string[] }> {
+  const resultado = { lancadas: 0, titulos: [] as string[] };
+  const abertas = await prisma.agenteOperadorAtividade.findMany({
+    where: { tenantId: scope.tenantId, empresaId: scope.empresaId, rotina: ROTINA_ENTRADA_NOTAS, tipo: "PENDENCIA", status: "ABERTA", entidade: "EntradaFiscal" },
+    orderBy: { criadoEm: "asc" },
+    take: 50
+  });
+  for (const atividade of abertas) {
+    if (!atividade.entidadeId) continue;
+    const entrada = await carregarEntradaParaAvaliar(scope, atividade.entidadeId);
+    if (!entrada?.fornecedorId) continue;
+    if (opts.fornecedorId && entrada.fornecedorId !== opts.fornecedorId) continue;
+    if (entrada.status !== "AGUARDANDO_CONFERENCIA" && entrada.status !== "CONFERIDA") continue;
+
+    let aprendeu = false;
+    for (const item of entrada.itens) {
+      let produtoId = item.produtoId;
+      const dados: Prisma.EntradaFiscalItemUpdateManyMutationInput = {};
+      if (!produtoId && item.movimentaEstoque) {
+        const memoria = await prisma.produtoFornecedor.findFirst({
+          where: { tenantId: scope.tenantId, empresaId: scope.empresaId, fornecedorId: entrada.fornecedorId, codigoFornecedor: item.codigoFornecedor, ativo: true },
+          select: { produtoId: true, produto: { select: { ativo: true } } }
+        });
+        if (memoria?.produto.ativo) {
+          produtoId = memoria.produtoId;
+          Object.assign(dados, { produtoId, confiancaVinculo: 98, revisarVinculo: false, produtoVinculadoAutomaticamente: true });
+        }
+      }
+      if (produtoId && item.finalidade && !["PRODUTO_FISCAL", "DEPARA", "MANUAL"].includes(item.finalidadeOrigem ?? "")) {
+        const fiscal = await prisma.produtoFiscal.findFirst({
+          where: { tenantId: scope.tenantId, empresaId: scope.empresaId, produtoId },
+          select: { finalidadePadrao: true }
+        });
+        // Só confirma a finalidade quando é a MESMA do cadastro (o CFOP derivado continua valendo).
+        if (fiscal?.finalidadePadrao === item.finalidade) dados.finalidadeOrigem = "PRODUTO_FISCAL";
+      }
+      if (Object.keys(dados).length) {
+        await prisma.entradaFiscalItem.updateMany({
+          where: { id: item.id, tenantId: scope.tenantId, empresaId: scope.empresaId, entradaFiscalId: entrada.id },
+          data: dados
+        });
+        aprendeu = true;
+      }
+    }
+    if (!aprendeu) continue;
+
+    const atualizada = await carregarEntradaParaAvaliar(scope, entrada.id);
+    if (!atualizada) continue;
+    const avaliacao = avaliarEntrada(atualizada, opts.valorMaximo);
+    const total = Number(atualizada.totalNota);
+    if (!avaliacao.pode) {
+      // Continua pendente, mas o painel mostra o que mudou.
+      await prisma.agenteOperadorAtividade.update({
+        where: { id: atividade.id },
+        data: {
+          mensagem: `Importei a nota (${moeda(total)}) e preciso da sua confirmação para lançar: ${avaliacao.motivos[0]}${avaliacao.motivos.length > 1 ? ` (+${avaliacao.motivos.length - 1})` : ""}`,
+          detalhes: JSON.parse(
+            JSON.stringify({ ...((atividade.detalhes ?? {}) as object), motivos: avaliacao.motivos, itens: retratoItens(atualizada, await margensDaEmpresa(scope)) })
+          ) as Prisma.InputJsonValue
+        }
+      });
+      continue;
+    }
+    try {
+      await processFiscalEntry(scope, atualizada.id);
+    } catch {
+      continue; // fica como pendência; a pessoa vê o motivo ao abrir a nota
+    }
+    const parcelas = atualizada.parcelas.length;
+    const titulo = `Lancei a ${rotuloNota(atualizada)} (aprendi com a nota que você confirmou)`;
+    await prisma.$transaction(async (tx) => {
+      await tx.agenteOperadorAtividade.update({
+        where: { id: atividade.id },
+        data: {
+          tipo: "EXECUTADO",
+          status: "CONCLUIDA",
+          titulo,
+          mensagem:
+            `${atualizada.itens.length} ${atualizada.itens.length === 1 ? "item" : "itens"}, ${moeda(total)}: ` +
+            `estoque atualizado e ${parcelas} ${parcelas === 1 ? "conta a pagar gerada" : "contas a pagar geradas"} conforme as duplicatas do XML.`,
+          resolvidoEm: new Date()
+        }
+      });
+      await createAuditLog(tx, {
+        scope,
+        entidade: "EntradaFiscal",
+        entidadeId: atualizada.id,
+        acao: "AGENTE_OPERADOR_LANCOU",
+        payload: { rotina: ROTINA_ENTRADA_NOTAS, total, motivo: "pendencia-aprendida" }
+      });
+    });
+    resultado.lancadas++;
+    resultado.titulos.push(titulo);
+  }
+  return resultado;
 }
 
 /**
@@ -450,7 +570,9 @@ async function carregarEntradaParaAvaliar(
       parcelas: { select: { valor: true, vencimento: true }, orderBy: { vencimento: "asc" } },
       itens: {
         select: {
+          id: true,
           itemNumero: true,
+          codigoFornecedor: true,
           descricaoFornecedor: true,
           cfop: true,
           ncm: true,
@@ -691,6 +813,10 @@ export async function executarRotinaEntradaNotas(
   if (cfg.somenteObservar) return observarEntradaNotas(scope, cfg);
   const resultado: ResultadoCiclo = { observacao: false, importadas: 0, lancadas: 0, pendencias: 0, erros: 0, pendenciasFechadas: 0, novas: [] };
   resultado.pendenciasFechadas = await fecharPendenciasResolvidas(scope);
+  // Pendências que alguém destravou lançando outra nota do mesmo fornecedor (pela tela ou pelo painel).
+  const aprendidas = await lancarPendenciasAprendidas(scope, { valorMaximo: cfg.valorMaximoAuto });
+  resultado.lancadas += aprendidas.lancadas;
+  for (const titulo of aprendidas.titulos) resultado.novas.push({ tipo: "EXECUTADO", titulo });
 
   // NF-e já baixadas pela distribuição e ainda sem entrada (o XML completo é conferido na
   // importação; resumo sem procNFe é pulado). Só LISTADO:

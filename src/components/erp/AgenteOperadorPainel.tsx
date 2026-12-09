@@ -202,11 +202,15 @@ export function AgenteOperadorPainel() {
             : {})
         })
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; outrasLancadas?: number };
       if (!res.ok) throw new Error(data.error || "Falha na ação.");
       if (comPrecos) setConfirmando(null);
       setAviso(
-        acao === "confirmar" ? "Nota lançada." : acao === "desfazer" ? "Lançamento desfeito (entrada estornada)." : "Pendência encerrada."
+        acao === "confirmar"
+          ? data.outrasLancadas
+            ? `Nota lançada. Com o que aprendi, lancei também ${data.outrasLancadas} ${data.outrasLancadas === 1 ? "outra nota" : "outras notas"} do mesmo fornecedor.`
+            : "Nota lançada."
+          : acao === "desfazer" ? "Lançamento desfeito (entrada estornada)." : "Pendência encerrada."
       );
       await carregar();
     } catch (e) {

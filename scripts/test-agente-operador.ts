@@ -260,8 +260,25 @@ async function comBanco() {
       }
     });
     criados.docs.push(doc4.id);
+    // Segunda nota do mesmo fornecedor com o mesmo item novo (como os 16 monitores da Valleteclab).
+    const doc5 = await prisma.distribuicaoNfeDocumento.create({
+      data: {
+        ...scope,
+        acbrDocumentoId: `agt-${sufixo}-5`,
+        ambiente: "PRODUCAO",
+        chaveAcesso: chave(5),
+        resumo: false,
+        dataEmissao: new Date(),
+        emitenteNome: "FORNECEDOR TESTE AGENTE LTDA",
+        status: "LISTADO",
+        payload: { xml: xmlNfe({ chave: chave(5), numero: `${sufixo.slice(-4)}5`, emitCnpj, destCnpj, itens: [{ cod: `NOVO4-${sufixo}`, desc: "ARRUELA LISA TESTE AGENTE", ncm: "73182200", qtd: 6, vun: 3 }], venc: "2027-01-20" }) }
+      }
+    });
+    criados.docs.push(doc5.id);
     const r4 = await ag.executarCicloEmpresa(scope);
-    assert.equal(r4?.pendencias, 1, JSON.stringify(r4));
+    assert.equal(r4?.pendencias, 2, JSON.stringify(r4));
+    const entrada5 = await prisma.entradaFiscal.findFirst({ where: { ...scope, chaveAcesso: chave(5) } });
+    criados.entradas.push(entrada5!.id);
     const entrada4 = await prisma.entradaFiscal.findFirst({ where: { ...scope, chaveAcesso: chave(4) } });
     criados.entradas.push(entrada4!.id);
     const pend4 = await prisma.agenteOperadorAtividade.findFirst({ where: { ...scope, entidadeId: entrada4!.id, tipo: "PENDENCIA" } });
@@ -272,7 +289,12 @@ async function comBanco() {
     assert.equal(dto4!.itens[0].precisaPreco, true, "item novo pede preço de venda");
     await prisma.empresa.update({ where: { id: scope.empresaId }, data: { margemPadraoVistaPct: null } });
     await assert.rejects(() => ag.confirmarPendencia(scope, admin.usuarioId, pend4!.id), /Informe o preço de venda/);
-    await ag.confirmarPendencia(scope, admin.usuarioId, pend4!.id, { "1": 9.9 });
+    const confirmacao = await ag.confirmarPendencia(scope, admin.usuarioId, pend4!.id, { "1": 9.9 });
+    assert.equal(confirmacao.outrasLancadas, 1, "a outra nota do mesmo fornecedor foi lançada com o que o agente aprendeu");
+    const lancada5 = await prisma.entradaFiscal.findFirst({ where: { id: entrada5!.id }, include: { itens: true } });
+    assert.equal(lancada5?.status, "ESTOQUE_PROCESSADO");
+    const pend5 = await prisma.agenteOperadorAtividade.findFirst({ where: { ...scope, entidadeId: entrada5!.id } });
+    assert.equal(pend5?.tipo, "EXECUTADO");
     const lancada4 = await prisma.entradaFiscal.findFirst({ where: { id: entrada4!.id }, include: { itens: true, contasPagar: true } });
     assert.equal(lancada4?.status, "ESTOQUE_PROCESSADO");
     assert.ok(lancada4?.itens[0].produtoId, "item novo virou produto");
@@ -286,8 +308,10 @@ async function comBanco() {
     await ag.desfazerAtividade(scope, admin.usuarioId, pend4!.id);
     assert.equal((await prisma.entradaFiscal.findFirst({ where: { id: entrada4!.id } }))?.status, "ESTORNADA");
     criados.produtosNovos.push(lancada4!.itens[0].produtoId!);
+    assert.equal(lancada5?.itens[0].produtoId, lancada4!.itens[0].produtoId, "mesma mercadoria, mesmo produto");
+    await ag.desfazerAtividade(scope, admin.usuarioId, pend5!.id);
 
-    console.log("OK ciclo: módulo por cliente, só observar (nada gravado), confirmar e lançar, lança, pendência, erro, idempotente, desfazer, fecha pendência, escopo");
+    console.log("OK ciclo: módulo por cliente, só observar (nada gravado), confirmar e lançar (e as do mesmo fornecedor), lança, pendência, erro, idempotente, desfazer, fecha pendência, escopo");
   } finally {
     const entradas = Array.from(new Set(criados.entradas));
     await prisma.agenteOperadorAtividade.deleteMany({ where: { empresaId: scope.empresaId, OR: [{ entidadeId: { in: [...entradas, ...criados.docs] } }] } });

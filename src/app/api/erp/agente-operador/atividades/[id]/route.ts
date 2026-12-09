@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
 // Ação sobre uma atividade do agente operador. Body { acao }: "confirmar" autoriza uma pendência de
 // entrada e o agente lança a nota como sugerida (produto, finalidade e CFOP de cada item; item sem
 // produto vira produto novo, com o preço de venda de `precos` { [númeroDoItem]: valor } ou, sem ele, o da
-// margem padrão da empresa); "desfazer" estorna a entrada fiscal que o agente lançou (estoque e contas
+// margem padrão da empresa; responde outrasLancadas = pendências do mesmo fornecedor que o agente
+// lançou em seguida com o que aprendeu); "desfazer" estorna a entrada fiscal que o agente lançou (estoque e contas
 // a pagar voltam); "resolver" ou "descartar" encerram uma pendência sem lançar.
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
@@ -26,7 +27,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
           if (Number.isFinite(n) && n > 0) precos[item] = n;
         }
       }
-      await confirmarPendencia(scope, session.usuarioId, params.id, precos);
+      const r = await confirmarPendencia(scope, session.usuarioId, params.id, precos);
+      return NextResponse.json({ ok: true, outrasLancadas: r.outrasLancadas });
     } else if (body.acao === "desfazer") {
       await desfazerAtividade(scope, session.usuarioId, params.id);
     } else if (body.acao === "resolver" || body.acao === "descartar") {
