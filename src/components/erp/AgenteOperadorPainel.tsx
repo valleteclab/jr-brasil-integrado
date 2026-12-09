@@ -149,7 +149,7 @@ export function AgenteOperadorPainel() {
   }
 
   return (
-    <div className="erp-form">
+    <div style={{ display: "grid", gap: 16 }}>
       {erro ? <div className="alert danger">{erro}</div> : null}
       {aviso ? <div className="alert success">{aviso}</div> : null}
 
@@ -167,7 +167,7 @@ export function AgenteOperadorPainel() {
             <input type="checkbox" checked={form.entradaNotas} onChange={(e) => setForm({ ...form, entradaNotas: e.target.checked })} />
             <span>Rotina: dar entrada nas NF-e recebidas</span>
           </label>
-          <div className="form-grid">
+          <div className="erp-form" style={{ padding: "12px 0" }}>
             <label>
               <span>Teto por nota para lançar sozinho (R$)</span>
               <input inputMode="decimal" placeholder="Sem teto" value={form.teto} onChange={(e) => setForm({ ...form, teto: e.target.value })} />
@@ -243,7 +243,9 @@ export function AgenteOperadorPainel() {
                       </td>
                       <td>
                         <strong>{a.titulo}</strong>
-                        <div className="muted">{a.mensagem}</div>
+                        <div className="muted">
+                          {a.motivos.length > 1 ? `${a.mensagem.split(":")[0]}:` : a.mensagem}
+                        </div>
                         {a.motivos.length > 1 ? (
                           <ul className="muted">
                             {a.motivos.map((m) => (
