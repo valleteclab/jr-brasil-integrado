@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 type Config = {
   ativo: boolean;
   entradaNotas: boolean;
+  somenteObservar: boolean;
+  dataEntrada: "EMISSAO" | "LANCAMENTO";
   valorMaximoAuto: number | null;
   processarDesde: string | null;
   whatsappTelefone: string | null;
@@ -21,10 +23,42 @@ type Atividade = {
   link: string | null;
   valor: number | null;
   motivos: string[];
+  decisao: string | null;
+  itens: ItemObservado[];
   criadoEm: string;
 };
 
-type Filtro = "pendencias" | "todas";
+type ItemObservado = {
+  item: number;
+  descricao: string;
+  quantidade: number;
+  produto: string | null;
+  confianca: number | null;
+  finalidade: string | null;
+  finalidadeOrigem: string | null;
+  cfopFornecedor: string | null;
+  cfopEntrada: string | null;
+  movimentaEstoque: boolean;
+  precisaPreco?: boolean;
+  precoSugerido?: number | null;
+};
+
+/** De onde veio a finalidade, em palavras do usuário. */
+const ORIGEM_FINALIDADE: Record<string, string> = {
+  PRODUTO_FISCAL: "cadastro do produto",
+  DEPARA: "regra De/Para",
+  MANUAL: "definida à mão",
+  IA: "sugestão da IA",
+  HEURISTICA: "palpite pela nota"
+};
+
+const DECISAO_PILL: Record<string, { classe: string; rotulo: string }> = {
+  LANCARIA: { classe: "pill success", rotulo: "Lançaria" },
+  PENDENCIA: { classe: "pill warn", rotulo: "Conferência" },
+  ERRO: { classe: "pill danger", rotulo: "Erro" }
+};
+
+type Filtro = "pendencias" | "observacoes" | "todas";
 
 const TIPO_PILL: Record<string, { classe: string; rotulo: string }> = {
   EXECUTADO: { classe: "pill success", rotulo: "Lançado" },
@@ -47,17 +81,20 @@ function moeda(valor: number | null) {
  */
 export function AgenteOperadorPainel() {
   const [config, setConfig] = useState<Config | null>(null);
-  const [form, setForm] = useState({ ativo: false, entradaNotas: true, teto: "", desde: "", telefone: "" });
+  const [form, setForm] = useState({ ativo: false, entradaNotas: true, somenteObservar: false, dataEntrada: "EMISSAO" as Config["dataEntrada"], teto: "", desde: "", telefone: "" });
   const [atividades, setAtividades] = useState<Atividade[]>([]);
   const [pendenciasAbertas, setPendenciasAbertas] = useState(0);
-  const [filtro, setFiltro] = useState<Filtro>("pendencias");
+  const [filtro, setFiltro] = useState<Filtro>("todas");
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
+  /** Pendência em confirmação com itens que viram produto novo: preço de venda por item. */
+  const [confirmando, setConfirmando] = useState<{ id: string; precos: Record<string, string> } | null>(null);
 
   const carregar = useCallback(async () => {
     try {
-      const qs = filtro === "pendencias" ? "?tipo=PENDENCIA&status=ABERTA" : "?limite=100";
+      const qs =
+        filtro === "pendencias" ? "?tipo=PENDENCIA&status=ABERTA" : filtro === "observacoes" ? "?tipo=OBSERVADO&limite=100" : "?limite=100";
       const res = await fetch(`/api/erp/agente-operador${qs}`);
       const data = (await res.json()) as { config?: Config; itens?: Atividade[]; pendenciasAbertas?: number; error?: string };
       if (!res.ok) throw new Error(data.error || "Falha ao carregar.");
@@ -66,6 +103,8 @@ export function AgenteOperadorPainel() {
         setForm({
           ativo: data.config.ativo,
           entradaNotas: data.config.entradaNotas,
+          somenteObservar: data.config.somenteObservar,
+          dataEntrada: data.config.dataEntrada,
           teto: data.config.valorMaximoAuto != null ? String(data.config.valorMaximoAuto) : "",
           desde: data.config.processarDesde ? data.config.processarDesde.slice(0, 10) : "",
           telefone: data.config.whatsappTelefone ?? ""
@@ -93,6 +132,8 @@ export function AgenteOperadorPainel() {
         body: JSON.stringify({
           ativo: form.ativo,
           entradaNotas: form.entradaNotas,
+          somenteObservar: form.somenteObservar,
+          dataEntrada: form.dataEntrada,
           valorMaximoAuto: form.teto.trim() === "" ? null : Number(form.teto.replace(",", ".")),
           processarDesde: form.desde || null,
           whatsappTelefone: form.telefone.trim() || null
@@ -126,8 +167,30 @@ export function AgenteOperadorPainel() {
     }
   }
 
-  async function agir(atividade: Atividade, acao: "desfazer" | "resolver" | "descartar") {
+  function iniciarConfirmacao(atividade: Atividade) {
+    const novos = atividade.itens.filter((i) => i.precisaPreco);
+    if (!novos.length) {
+      void agir(atividade, "confirmar");
+      return;
+    }
+    setConfirmando({
+      id: atividade.id,
+      precos: Object.fromEntries(novos.map((i) => [String(i.item), i.precoSugerido ? i.precoSugerido.toFixed(2).replace(".", ",") : ""]))
+    });
+  }
+
+  async function agir(atividade: Atividade, acao: "confirmar" | "desfazer" | "resolver" | "descartar") {
+    const comPrecos = acao === "confirmar" && confirmando?.id === atividade.id;
     if (acao === "desfazer" && !window.confirm(`Desfazer "${atividade.titulo}"? A entrada será estornada (estoque e contas a pagar voltam).`)) return;
+    if (
+      acao === "confirmar" &&
+      !comPrecos &&
+      !window.confirm(
+        `Lançar "${atividade.titulo.replace(/ precisa de conferência$/, "")}" como está na lista? ` +
+          "Itens sem produto viram produto novo; estoque e contas a pagar são gerados. Dá para desfazer depois."
+      )
+    )
+      return;
     setBusy(true);
     setErro("");
     setAviso("");
@@ -135,11 +198,23 @@ export function AgenteOperadorPainel() {
       const res = await fetch(`/api/erp/agente-operador/atividades/${atividade.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ acao })
+        body: JSON.stringify({
+          acao,
+          ...(comPrecos && confirmando
+            ? { precos: Object.fromEntries(Object.entries(confirmando.precos).map(([k, v]) => [k, Number(v.replace(/\./g, "").replace(",", "."))])) }
+            : {})
+        })
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; outrasLancadas?: number };
       if (!res.ok) throw new Error(data.error || "Falha na ação.");
-      setAviso(acao === "desfazer" ? "Lançamento desfeito (entrada estornada)." : "Pendência encerrada.");
+      if (comPrecos) setConfirmando(null);
+      setAviso(
+        acao === "confirmar"
+          ? data.outrasLancadas
+            ? `Nota lançada. Com o que aprendi, lancei também ${data.outrasLancadas} ${data.outrasLancadas === 1 ? "outra nota" : "outras notas"} do mesmo fornecedor.`
+            : "Nota lançada."
+          : acao === "desfazer" ? "Lançamento desfeito (entrada estornada)." : "Pendência encerrada."
+      );
       await carregar();
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Falha na ação.");
@@ -156,7 +231,9 @@ export function AgenteOperadorPainel() {
       <section className="erp-card">
         <div className="erp-card-head">
           <h3>Configuração</h3>
-          <span className={config?.ativo ? "pill success" : "pill mute"}>{config?.ativo ? "Ligado" : "Desligado"}</span>
+          <span className={config?.ativo ? (config.somenteObservar ? "pill warn" : "pill success") : "pill mute"}>
+            {config?.ativo ? (config.somenteObservar ? "Só observando" : "Ligado") : "Desligado"}
+          </span>
         </div>
         <div className="erp-card-body">
           <label className="checkbox">
@@ -166,6 +243,13 @@ export function AgenteOperadorPainel() {
           <label className="checkbox">
             <input type="checkbox" checked={form.entradaNotas} onChange={(e) => setForm({ ...form, entradaNotas: e.target.checked })} />
             <span>Rotina: dar entrada nas NF-e recebidas</span>
+          </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={form.somenteObservar} onChange={(e) => setForm({ ...form, somenteObservar: e.target.checked })} />
+            <span>
+              Só observar: analisa cada nota e mostra o que faria (vínculo, finalidade e CFOP de cada item), sem lançar
+              nem gravar nada. Desmarque quando as análises estiverem certas.
+            </span>
           </label>
           <div className="erp-form" style={{ padding: "12px 0" }}>
             <label>
@@ -177,6 +261,13 @@ export function AgenteOperadorPainel() {
               <input type="date" value={form.desde} onChange={(e) => setForm({ ...form, desde: e.target.value })} />
             </label>
             <label>
+              <span>Data de entrada no SPED</span>
+              <select value={form.dataEntrada} onChange={(e) => setForm({ ...form, dataEntrada: e.target.value as Config["dataEntrada"] })}>
+                <option value="EMISSAO">Data de emissão da nota</option>
+                <option value="LANCAMENTO">Dia em que o agente lançou</option>
+              </select>
+            </label>
+            <label>
               <span>WhatsApp para o resumo (com DDD)</span>
               <input inputMode="tel" placeholder="Só painel" value={form.telefone} onChange={(e) => setForm({ ...form, telefone: e.target.value })} />
             </label>
@@ -184,7 +275,8 @@ export function AgenteOperadorPainel() {
           <p className="muted">
             Lança sozinho só quando todos os itens já estão vinculados com confiança (fornecedor conhecido ou GTIN),
             a finalidade veio do cadastro ou de uma regra De/Para, as duplicatas do XML fecham com o total e a nota
-            não é devolução, transferência, bonificação ou imobilizado. Notas com produto novo ou dúvida ficam como pendência.
+            não é devolução, transferência, bonificação ou imobilizado. As demais ficam aqui com o que ele faria em
+            cada item: confira e use “Confirmar e lançar” (ou abra a nota para ajustar).
           </p>
           <p className="muted">
             Última execução: {dataHora(config?.ultimaExecucaoEm ?? null)}
@@ -208,6 +300,9 @@ export function AgenteOperadorPainel() {
             <button type="button" className={filtro === "pendencias" ? "btn-erp primary xs" : "btn-erp xs"} onClick={() => setFiltro("pendencias")}>
               Pendências ({pendenciasAbertas})
             </button>
+            <button type="button" className={filtro === "observacoes" ? "btn-erp primary xs" : "btn-erp xs"} onClick={() => setFiltro("observacoes")}>
+              Observações
+            </button>
             <button type="button" className={filtro === "todas" ? "btn-erp primary xs" : "btn-erp xs"} onClick={() => setFiltro("todas")}>
               Tudo
             </button>
@@ -228,12 +323,19 @@ export function AgenteOperadorPainel() {
               {atividades.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="muted">
-                    {filtro === "pendencias" ? "Nenhuma pendência aberta." : "O agente ainda não registrou atividades."}
+                    {filtro === "pendencias"
+                      ? "Nenhuma pendência aberta."
+                      : filtro === "observacoes"
+                        ? "Nenhuma nota observada ainda."
+                        : "O agente ainda não registrou atividades."}
                   </td>
                 </tr>
               ) : (
                 atividades.map((a) => {
-                  const pill = TIPO_PILL[a.tipo] ?? { classe: "pill mute", rotulo: a.tipo };
+                  const pill =
+                    a.tipo === "OBSERVADO"
+                      ? DECISAO_PILL[a.decisao ?? ""] ?? { classe: "pill mute", rotulo: "Observado" }
+                      : TIPO_PILL[a.tipo] ?? { classe: "pill mute", rotulo: a.tipo };
                   const encerrada = a.tipo === "PENDENCIA" && a.status !== "ABERTA";
                   return (
                     <tr key={a.id} className={encerrada ? "row-muted" : ""}>
@@ -253,6 +355,26 @@ export function AgenteOperadorPainel() {
                             ))}
                           </ul>
                         ) : null}
+                        {a.itens.length ? (
+                          <ItensObservados
+                            itens={a.itens}
+                            precos={confirmando?.id === a.id ? confirmando.precos : undefined}
+                            onPreco={(item, valor) =>
+                              setConfirmando((c) => (c ? { ...c, precos: { ...c.precos, [item]: valor } } : c))
+                            }
+                          />
+                        ) : null}
+                        {confirmando?.id === a.id ? (
+                          <div className="actions" style={{ marginTop: 8 }}>
+                            <span className="muted">Confira o preço de venda dos produtos novos (sugerido pela margem padrão).</span>
+                            <button type="button" className="btn-erp primary xs" disabled={busy} onClick={() => void agir(a, "confirmar")}>
+                              Lançar agora
+                            </button>
+                            <button type="button" className="btn-erp xs" disabled={busy} onClick={() => setConfirmando(null)}>
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : null}
                       </td>
                       <td className="mono">{moeda(a.valor)}</td>
                       <td>
@@ -269,6 +391,11 @@ export function AgenteOperadorPainel() {
                           ) : null}
                           {a.tipo === "PENDENCIA" && a.status === "ABERTA" ? (
                             <>
+                              {a.itens.length ? (
+                                <button type="button" className="btn-erp primary xs" disabled={busy} onClick={() => iniciarConfirmacao(a)}>
+                                  Confirmar e lançar
+                                </button>
+                              ) : null}
                               <button type="button" className="btn-erp xs" disabled={busy} onClick={() => void agir(a, "resolver")}>
                                 Resolvido
                               </button>
@@ -288,5 +415,66 @@ export function AgenteOperadorPainel() {
         </div>
       </section>
     </div>
+  );
+}
+
+/** Retrato dos itens de uma nota observada: como cada um entraria. */
+function ItensObservados({
+  itens,
+  precos,
+  onPreco
+}: {
+  itens: ItemObservado[];
+  precos?: Record<string, string>;
+  onPreco?: (item: string, valor: string) => void;
+}) {
+  return (
+    <table className="erp-table" style={{ marginTop: 8 }}>
+      <thead>
+        <tr>
+          <th>Item da nota</th>
+          <th>Vincularia a</th>
+          <th>Finalidade</th>
+          <th>CFOP</th>
+        </tr>
+      </thead>
+      <tbody>
+        {itens.map((i) => (
+          <tr key={i.item}>
+            <td>
+              {i.item}. {i.descricao} <span className="muted">· {i.quantidade.toLocaleString("pt-BR")}</span>
+            </td>
+            <td>
+              {i.produto ? (
+                <>
+                  {i.produto} <span className="muted">({i.confianca ?? 0}%)</span>
+                </>
+              ) : (
+                <span className="muted">{i.movimentaEstoque ? "produto novo" : "não entra no estoque"}</span>
+              )}
+              {precos && precos[String(i.item)] !== undefined ? (
+                <label style={{ display: "block", marginTop: 4 }}>
+                  <span className="muted">Preço de venda (R$)</span>
+                  <input
+                    inputMode="decimal"
+                    value={precos[String(i.item)]}
+                    onChange={(e) => onPreco?.(String(i.item), e.target.value)}
+                    style={{ width: 110, display: "block" }}
+                  />
+                </label>
+              ) : null}
+            </td>
+            <td>
+              {i.finalidade ?? "—"}
+              {i.finalidadeOrigem ? <div className="muted">{ORIGEM_FINALIDADE[i.finalidadeOrigem] ?? i.finalidadeOrigem}</div> : null}
+            </td>
+            <td className="mono">
+              {i.cfopEntrada ?? "—"}
+              {i.cfopFornecedor ? <div className="muted">fornecedor {i.cfopFornecedor}</div> : null}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

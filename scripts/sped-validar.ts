@@ -492,6 +492,28 @@ async function main() {
     if (Number(qtd) !== esperado) avisar(`${reg} informa ${qtd} linhas, bloco ${bloco} tem ${esperado}`);
   }
 
+  // 5) Soma do VL_OPR dos C190 = VL_DOC do C100 (regra do PVA), documento por documento.
+  let c100Atual: { numero: string; vlDoc: number; soma: number; cancelado: boolean } | null = null;
+  const fecharC100 = () => {
+    if (c100Atual && !c100Atual.cancelado && Math.abs(c100Atual.soma - c100Atual.vlDoc) > 0.01) {
+      avisar(`C100 nº ${c100Atual.numero}: VL_DOC ${c100Atual.vlDoc.toFixed(2)} ≠ soma dos C190 ${c100Atual.soma.toFixed(2)}`);
+    }
+  };
+  const valor = (v: string | undefined) => Number((v ?? "").replace(",", ".")) || 0;
+  for (const linha of linhas) {
+    const campos = linha.split("|");
+    if (campos[1] === "C100") {
+      fecharC100();
+      // |C100|IND_OPER|IND_EMIT|COD_PART|COD_MOD|COD_SIT|SER|NUM_DOC|CHV|DT_DOC|DT_E_S|VL_DOC|...
+      c100Atual = { numero: campos[8], vlDoc: valor(campos[12]), soma: 0, cancelado: ["02", "03", "04", "05"].includes(campos[6]) };
+    } else if (campos[1] === "C190" && c100Atual) {
+      c100Atual.soma = Math.round((c100Atual.soma + valor(campos[5])) * 100) / 100;
+    } else if (campos[1] === "C990") {
+      fecharC100();
+      c100Atual = null;
+    }
+  }
+
   console.log(erros === 0 ? "✓ Estrutura do arquivo OK (campos, contadores e totalizadores)" : `\n${erros} problema(s) de estrutura encontrados`);
 
   // Resumo

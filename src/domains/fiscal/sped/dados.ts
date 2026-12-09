@@ -517,6 +517,7 @@ export async function carregarSpedInput(scope: TenantScope, params: CarregarSped
         baseCofins: cofins?.recuperavel ? num(cofins?.baseCalculo) : 0,
         aliquotaCofins: cofins?.recuperavel ? num(cofins?.aliquota) : 0,
         valorCofins: cofins?.recuperavel ? num(cofins?.valor) : 0,
+        valorAdicionalOperacao: round2(num(item.valorIcmsSt) + num(item.valorFcpSt) + (ipi?.recuperavel ? 0 : num(ipi?.valor))),
         antecipacaoParcial
       };
     });
@@ -793,6 +794,8 @@ export async function carregarSpedInput(scope: TenantScope, params: CarregarSped
           baseCofins: credCofins ? item.baseCofins : 0,
           aliquotaCofins: credCofins ? item.aliquotaCofins : 0,
           valorCofins: credCofins ? item.valorCofins : 0,
+          // ST retida e IPI destacados pelo fornecedor compõem o VL_OPR mesmo sem crédito.
+          valorAdicionalOperacao: round2(item.valorIcmsSt + item.valorIpi),
           antecipacaoParcial
         };
       });

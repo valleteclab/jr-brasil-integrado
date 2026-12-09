@@ -453,10 +453,19 @@ async function matchProduct(tx: Prisma.TransactionClient, scope: TenantScope, fo
 }
 
 export async function importNfeXml(scope: TenantScope, xmlText: string) {
+  return prisma.$transaction((tx) => importNfeXmlTx(tx, scope, xmlText), FISCAL_BATCH_TRANSACTION_OPTIONS);
+}
+
+/**
+ * Corpo da importação dentro de uma transação recebida. Separado para o modo "só observar" do
+ * agente operador, que roda exatamente esta análise (vínculo, finalidade, CFOP) numa transação
+ * que é desfeita no fim — sem gravar nada na empresa.
+ */
+export async function importNfeXmlTx(tx: Prisma.TransactionClient, scope: TenantScope, xmlText: string) {
   const parsed = parseNfeXml(xmlText);
   const checksum = nfeChecksum(xmlText);
 
-  return prisma.$transaction(async (tx) => {
+  {
     const fornecedor = await resolveFornecedor(tx, scope, parsed.supplierDocument, parsed.supplierName, parsed.supplierUf);
     // UF e regime da empresa: necessários para derivar CFOP de entrada (interno x interestadual)
     // e o direito a crédito por finalidade. Fallbacks seguros se não configurados.
@@ -869,7 +878,7 @@ export async function importNfeXml(scope: TenantScope, xmlText: string) {
       infCpl: parsed.infCpl,
       items: responseItems
     };
-  }, FISCAL_BATCH_TRANSACTION_OPTIONS);
+  }
 }
 
 export async function processFiscalEntry(

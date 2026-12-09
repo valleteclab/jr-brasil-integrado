@@ -185,6 +185,12 @@ export type SpedDocumentoItem = {
    * em base/alíquota/valor com CST 90 sob o enfoque do declarante.
    */
   creditoSimplesLc123?: boolean;
+  /**
+   * Tributos destacados no documento que NÃO entram nos campos de imposto do item (entrada sem
+   * direito a crédito: ICMS-ST/FCP-ST retidos pelo fornecedor, IPI não recuperável), mas compõem
+   * o valor da operação (VL_OPR do C190) — senão a soma dos C190 não fecha com o VL_DOC do C100.
+   */
+  valorAdicionalOperacao?: number;
 };
 
 /** Documento fiscal (C100): saída emitida pela empresa ou entrada de terceiro. */

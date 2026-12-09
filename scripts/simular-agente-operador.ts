@@ -11,11 +11,15 @@
  *          - distribuidor com item nunca visto → pendência;
  *          - nota acima do teto → pendência;
  *          - nota de transporte (empresa não é destinatária) → erro, não vira entrada.
+ *          Antes de lançar, o agente passa um ciclo em modo "só observar" nessas mesmas notas: diz o
+ *          que faria (vínculo, finalidade, CFOP de cada item) sem gravar nada.
+ *          No fim, uma pessoa clica em "Confirmar e lançar" na NF 1003 (o rolamento vira produto novo).
  *
  * Uso:
  *   npx tsx scripts/simular-agente-operador.ts            roda e imprime o relatório
  *   npx tsx scripts/simular-agente-operador.ts --manter   roda e DEIXA os dados para ver nas telas
  *   npx tsx scripts/simular-agente-operador.ts --limpar   só remove os dados de uma simulação anterior
+ *   ... --manter --sem-confirmar   deixa a NF 1003 pendente, para testar "Confirmar e lançar" no painel
  * Requer DATABASE_URL e o seed. Os dados levam o prefixo "SIM" e são removidos por --limpar.
  */
 import { writeFileSync } from "node:fs";
@@ -112,7 +116,12 @@ async function limpar(scope: TenantScope) {
   await prisma.agenteOperadorAtividade.deleteMany({ where: { ...scope, entidadeId: { in: [...eids, ...docs.map((d) => d.id)] } } });
   await prisma.distribuicaoNfeDocumento.deleteMany({ where: { id: { in: docs.map((d) => d.id) } } });
   await prisma.contaPagar.deleteMany({ where: { ...scope, entradaFiscalId: { in: eids } } });
-  const itens = await prisma.entradaFiscalItem.findMany({ where: { entradaFiscalId: { in: eids } }, select: { id: true } });
+  const itens = await prisma.entradaFiscalItem.findMany({ where: { entradaFiscalId: { in: eids } }, select: { id: true, produtoId: true } });
+  // Produtos que nasceram na simulação ("Confirmar e lançar" com item novo): não são do seed.
+  const novos = await prisma.produto.findMany({
+    where: { ...scope, id: { in: itens.map((i) => i.produtoId).filter((x): x is string => Boolean(x)) }, sku: { notIn: ["FLT-2201", "COR-3310", "BAT-7700"] } },
+    select: { id: true }
+  });
   await prisma.entradaFiscalItemImposto.deleteMany({ where: { entradaFiscalItemId: { in: itens.map((i) => i.id) } } });
   await prisma.entradaFiscalItem.deleteMany({ where: { entradaFiscalId: { in: eids } } });
   await prisma.entradaFiscalParcela.deleteMany({ where: { entradaFiscalId: { in: eids } } });
@@ -120,6 +129,11 @@ async function limpar(scope: TenantScope) {
   await prisma.xmlImportacao.deleteMany({ where: { id: { in: entradas.map((e) => e.xmlImportacaoId).filter((x): x is string => Boolean(x)) } } });
   await prisma.regraFinalidadeEntrada.deleteMany({ where: { tenantId: scope.tenantId, nome: { startsWith: "SIM " } } });
   await prisma.produtoFornecedor.deleteMany({ where: { fornecedorId: { in: fids } } });
+  for (const { id } of novos) {
+    await prisma.estoqueSaldo.deleteMany({ where: { produtoId: id } });
+    await prisma.produtoFiscal.deleteMany({ where: { produtoId: id } });
+    await prisma.produto.delete({ where: { id } }).catch(() => undefined);
+  }
   await prisma.fornecedor.deleteMany({ where: { id: { in: fids } } });
   // Finalidade aprendida pelos produtos do seed na simulação.
   await prisma.produtoFiscal.updateMany({
@@ -201,7 +215,7 @@ async function main() {
 
   // Dono do SaaS libera o módulo; admin do cliente liga com teto de R$ 5.000 por nota.
   await prisma.tenant.update({ where: { id: base.tenantId }, data: { agenteOperadorHabilitado: true } });
-  await ag.salvarConfigAgenteOperador(base, admin.usuarioId, { ativo: true, entradaNotas: true, valorMaximoAuto: 5000, processarDesde: venc(-7) });
+  await ag.salvarConfigAgenteOperador(base, admin.usuarioId, { ativo: true, entradaNotas: true, somenteObservar: false, valorMaximoAuto: 5000, processarDesde: venc(-7) });
 
   const relatorio: string[] = [];
   const log = (s = "") => {
@@ -218,7 +232,7 @@ async function main() {
   const ciclo = async (titulo: string) => {
     const r = await ag.executarCicloEmpresa(base);
     log(`**Ciclo do agente (${titulo})**: ${r ? ag.resumoCiclo(r) : "não rodou"}.`);
-    for (const n of r?.novas ?? []) log(`- ${n.tipo === "EXECUTADO" ? "✅" : n.tipo === "ERRO" ? "⚠️" : "📝"} ${n.titulo}`);
+    for (const n of r?.novas ?? []) log(`- ${n.tipo === "EXECUTADO" ? "✅" : n.tipo === "LANCARIA" ? "👀" : n.tipo === "ERRO" ? "⚠️" : "📝"} ${n.titulo}`);
     log();
     return r;
   };
@@ -324,6 +338,28 @@ async function main() {
   log(`- NF 9001 ${TRANSP.nome}: a JR só transporta; o destinatário é outro CNPJ`);
   log();
   const antesDia2 = await saldo();
+
+  // Primeiro só observando: o agente diz o que faria, sem gravar nada.
+  await ag.salvarConfigAgenteOperador(base, admin.usuarioId, { somenteObservar: true });
+  await ciclo("dia 2, só observando");
+  const observadas = await prisma.agenteOperadorAtividade.findMany({ where: { ...base, tipo: "OBSERVADO" }, orderBy: { criadoEm: "asc" } });
+  log("| Nota | Decisão | Item | Vincularia a | Finalidade (origem) | CFOP de entrada |");
+  log("| --- | --- | --- | --- | --- | --- |");
+  for (const a of observadas) {
+    const d = (a.detalhes ?? {}) as { decisao?: string; itens?: ag.ItemObservado[] };
+    const decisao = d.decisao === "LANCARIA" ? "lançaria" : d.decisao === "PENDENCIA" ? "conferência" : "erro";
+    if (!d.itens?.length) log(`| ${a.titulo} | ${decisao} | — | — | — | — |`);
+    for (const i of d.itens ?? []) {
+      log(`| ${a.titulo.replace(/^(Lançaria a|Deixaria a) /, "").replace(/ para conferência$/, "")} | ${decisao} | ${i.descricao} | ${i.produto ? `${i.produto} (${i.confianca}%)` : "produto novo"} | ${i.finalidade} (${i.finalidadeOrigem}) | **${i.cfopEntrada}** |`);
+    }
+  }
+  const nadaGravado = (await prisma.entradaFiscal.count({ where: { ...base, chaveAcesso: { in: [n1002.chave, n2001.chave, n1003.chave, n1004.chave, n9001.chave] } } })) === 0;
+  log();
+  log(`Entradas criadas pela observação: ${nadaGravado ? "nenhuma" : "ALGUMA (erro!)"}; estoque igual: ${JSON.stringify(await saldo()) === JSON.stringify(antesDia2) ? "sim" : "NÃO"}.`);
+  log();
+
+  // Cliente confere e desliga o "só observar": o próximo ciclo lança de verdade.
+  await ag.salvarConfigAgenteOperador(base, admin.usuarioId, { somenteObservar: false });
   await ciclo("dia 2");
 
   for (const [nota, rotulo] of [[n1002, "NF 1002 — lançada sozinha"], [n2001, "NF 2001 — lançada sozinha"], [n1003, "NF 1003 — pendência"], [n1004, "NF 1004 — pendência"]] as const) {
@@ -347,10 +383,25 @@ async function main() {
   const doc9001 = await prisma.distribuicaoNfeDocumento.findFirst({ where: { ...base, acbrDocumentoId: "SIM-9001" } });
   log(`### NF 9001 — não importada\n\nDocumento marcado como ERRO: "${doc9001?.ultimoErro}"\n`);
 
+  // Uma pessoa abre o painel, confere a NF 1003 e clica em "Confirmar e lançar" (o rolamento vira
+  // produto novo com o preço de venda que ela informou).
+  const e1003 = await prisma.entradaFiscal.findFirst({ where: { ...base, chaveAcesso: n1003.chave }, select: { id: true } });
+  const p1003 = e1003 ? await prisma.agenteOperadorAtividade.findFirst({ where: { ...base, entidadeId: e1003.id, tipo: "PENDENCIA", status: "ABERTA" } }) : null;
+  if (p1003 && !process.argv.includes("--sem-confirmar")) {
+    await ag.confirmarPendencia(base, admin.usuarioId, p1003.id, { "2": 59.9 });
+    const r = (await retratoEntrada(base, n1003.chave))!;
+    log("### NF 1003 — confirmada por uma pessoa no painel (\"Confirmar e lançar\", rolamento a R$ 59,90)");
+    log();
+    tabela(r.linhas);
+    log();
+    log(`Situação: ${r.entrada.status}; contas a pagar: ${r.entrada.contasPagar.length}.`);
+    log();
+  }
+
   const final = await saldo();
   log("### Estoque (Galpão LEM-1 · Estoque geral)");
   log();
-  log("| Produto | Antes da simulação | Depois do dia 1 (lançado pela pessoa) | Depois do dia 2 (lançado pelo agente) |");
+  log("| Produto | Antes da simulação | Depois do dia 1 (lançado pela pessoa) | Depois do dia 2 (agente + NF 1003 confirmada) |");
   log("| --- | --- | --- | --- |");
   for (const sku of skus) log(`| ${sku} | ${saldoInicial[sku]} | ${antesDia2[sku]} | ${final[sku]} |`);
   log();
