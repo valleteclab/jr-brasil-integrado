@@ -8,6 +8,7 @@ import { getWhatsappRuntime, sendWhatsappText } from "@/lib/whatsapp/whatsapp-se
 import { analisarNfeDistribuidaSemGravar, importDistributedNfeFromStoredXml } from "@/lib/services/nfe-distribution";
 import { processFiscalEntry, reverseFiscalEntry } from "@/domains/products/application/fiscal-entry-use-cases";
 import { ModuloBloqueadoError } from "@/lib/auth/tenant-features";
+import { finalidadeEhInsumo, isFinalidadeEntrada } from "@/domains/fiscal/finalidade-entrada";
 import { avaliarEntradaParaLancamento, moeda } from "./entrada-notas-regras";
 
 /**
@@ -65,7 +66,7 @@ function configDto(cfg: {
   return {
     ativo: cfg?.ativo ?? false,
     entradaNotas: cfg?.entradaNotas ?? true,
-    somenteObservar: cfg?.somenteObservar ?? true,
+    somenteObservar: cfg?.somenteObservar ?? false,
     valorMaximoAuto: cfg?.valorMaximoAuto != null ? Number(cfg.valorMaximoAuto) : null,
     processarDesde: cfg?.processarDesde?.toISOString() ?? null,
     whatsappTelefone: cfg?.whatsappTelefone ?? null,
@@ -183,6 +184,9 @@ export type ItemObservado = {
   cfopFornecedor: string | null;
   cfopEntrada: string | null;
   movimentaEstoque: boolean;
+  /** Item vira produto novo no lançamento e precisa de preço de venda (sugerido pela margem padrão). */
+  precisaPreco?: boolean;
+  precoSugerido?: number | null;
 };
 
 export async function listarAtividadesAgenteOperador(
@@ -301,6 +305,97 @@ export async function encerrarPendencia(
 }
 
 /**
+ * "Confirmar e lançar": a pessoa olhou a pendência (o painel mostra, item a item, o produto, a
+ * finalidade e o CFOP que serão usados) e autoriza; o agente lança a entrada como está. Item sem
+ * produto vira produto novo, finalidade sugerida passa a valer como confirmada (e o produto aprende),
+ * teto e demais travas são liberados por essa confirmação. A atividade vira EXECUTADO (pode ser desfeita).
+ */
+export async function confirmarPendencia(
+  scope: TenantScope,
+  usuarioId: string,
+  atividadeId: string,
+  /** Preço de venda (à vista) por número do item, para os itens que viram produto novo. */
+  precos: Record<string, number> = {}
+) {
+  const atividade = await prisma.agenteOperadorAtividade.findFirst({
+    where: { id: atividadeId, tenantId: scope.tenantId, empresaId: scope.empresaId, tipo: "PENDENCIA" }
+  });
+  if (!atividade) throw new AgenteOperadorError("Pendência não encontrada.");
+  if (atividade.status !== "ABERTA") throw new AgenteOperadorError("Esta pendência já foi encerrada.");
+  if (atividade.entidade !== "EntradaFiscal" || !atividade.entidadeId) {
+    throw new AgenteOperadorError("Esta pendência não pode ser confirmada por aqui; abra a nota.");
+  }
+  const entrada = await carregarEntradaParaAvaliar(scope, atividade.entidadeId);
+  if (!entrada) throw new AgenteOperadorError("A nota desta pendência não existe mais.");
+  if (entrada.status !== "AGUARDANDO_CONFERENCIA" && entrada.status !== "CONFERIDA") {
+    throw new AgenteOperadorError("Esta nota já foi lançada, estornada ou excluída pela tela de entradas.");
+  }
+  const semQuantidade = entrada.itens.find((i) => !(Number(i.quantidade) > 0));
+  if (semQuantidade) {
+    throw new AgenteOperadorError(`Item ${semQuantidade.itemNumero} está sem quantidade; abra a nota e corrija antes de lançar.`);
+  }
+
+  // Produto novo precisa de preço de venda: o informado pela pessoa ou o da margem padrão da empresa.
+  const margens = await margensDaEmpresa(scope);
+  const semPreco: string[] = [];
+  for (const item of entrada.itens.filter(precisaPrecoNovo)) {
+    const informado = Number(precos[String(item.itemNumero)]);
+    const vista = informado > 0 ? Math.round(informado * 100) / 100 : precoPorMargem(item, margens.vista);
+    if (!vista) {
+      semPreco.push(`${item.itemNumero} (${item.descricaoFornecedor})`);
+      continue;
+    }
+    await prisma.entradaFiscalItem.updateMany({
+      where: { tenantId: scope.tenantId, empresaId: scope.empresaId, entradaFiscalId: entrada.id, itemNumero: item.itemNumero },
+      data: { precoVendaDefinido: vista, precoVendaPrazoDefinido: precoPorMargem(item, margens.prazo) ?? vista }
+    });
+  }
+  if (semPreco.length) {
+    throw new AgenteOperadorError(`Informe o preço de venda do produto novo: item ${semPreco.join(", item ")}.`);
+  }
+
+  // A confirmação da pessoa vale como finalidade confirmada (o lançamento também ensina o produto).
+  await prisma.entradaFiscalItem.updateMany({
+    where: {
+      tenantId: scope.tenantId,
+      empresaId: scope.empresaId,
+      entradaFiscalId: entrada.id,
+      finalidade: { not: null },
+      OR: [{ finalidadeOrigem: null }, { finalidadeOrigem: { notIn: ["PRODUTO_FISCAL", "DEPARA", "MANUAL"] } }]
+    },
+    data: { finalidadeOrigem: "MANUAL" }
+  });
+  await processFiscalEntry(scope, entrada.id);
+
+  const total = Number(entrada.totalNota);
+  const parcelas = entrada.parcelas.length;
+  await prisma.$transaction(async (tx) => {
+    await tx.agenteOperadorAtividade.update({
+      where: { id: atividade.id },
+      data: {
+        tipo: "EXECUTADO",
+        status: "CONCLUIDA",
+        titulo: `Lancei a ${rotuloNota(entrada)} (confirmada por você)`,
+        mensagem:
+          `${entrada.itens.length} ${entrada.itens.length === 1 ? "item" : "itens"}, ${moeda(total)}: ` +
+          `estoque atualizado e ${parcelas} ${parcelas === 1 ? "conta a pagar gerada" : "contas a pagar geradas"} conforme as duplicatas do XML.`,
+        resolvidoEm: new Date(),
+        resolvidoPorId: usuarioId
+      }
+    });
+    await createAuditLog(tx, {
+      scope,
+      usuarioId,
+      entidade: "EntradaFiscal",
+      entidadeId: entrada.id,
+      acao: "AGENTE_PENDENCIA_CONFIRMADA",
+      payload: { atividadeId: atividade.id, total }
+    });
+  });
+  publishRealtime(scope, "fiscal");
+}
+
+/**
  * Desfaz um lançamento feito pelo agente: estorna a entrada fiscal (devolve o estoque e cancela as
  * contas a pagar em aberto — as regras do estorno valem igual, ex.: conta já baixada impede).
  */
@@ -367,6 +462,9 @@ async function carregarEntradaParaAvaliar(
           finalidadeOrigem: true,
           cfopEntradaDerivado: true,
           movimentaEstoque: true,
+          valorTotal: true,
+          fatorConversao: true,
+          precoVendaDefinido: true,
           produto: { select: { sku: true, nome: true } }
         },
         orderBy: { itemNumero: "asc" }
@@ -424,8 +522,39 @@ function avaliarEntrada(entrada: EntradaParaAvaliar, valorMaximo: number | null)
   );
 }
 
-function retratoItens(entrada: EntradaParaAvaliar): ItemObservado[] {
+type Margens = { vista: number | null; prazo: number | null };
+
+async function margensDaEmpresa(scope: TenantScope): Promise<Margens> {
+  const empresa = await prisma.empresa.findFirst({
+    where: { id: scope.empresaId, tenantId: scope.tenantId },
+    select: { margemPadraoVistaPct: true, margemPadraoPrazoPct: true }
+  });
+  return {
+    vista: empresa?.margemPadraoVistaPct != null ? Number(empresa.margemPadraoVistaPct) : null,
+    prazo: empresa?.margemPadraoPrazoPct != null ? Number(empresa.margemPadraoPrazoPct) : null
+  };
+}
+
+/** Mesma conta da tela de entrada: custo unitário (na unidade de venda) × (1 + margem/100). */
+function precoPorMargem(item: EntradaParaAvaliar["itens"][number], margemPct: number | null): number | null {
+  const qtd = Number(item.quantidade);
+  const fator = item.fatorConversao != null && Number(item.fatorConversao) > 0 ? Number(item.fatorConversao) : 1;
+  if (margemPct == null || margemPct <= 0 || !(qtd > 0)) return null;
+  const custo = Number(item.valorTotal) / qtd / fator;
+  return custo > 0 ? Math.round((custo * (1 + margemPct / 100) + Number.EPSILON) * 100) / 100 : null;
+}
+
+/** Item que o lançamento transformaria em produto novo e que exige preço de venda. */
+function precisaPrecoNovo(item: EntradaParaAvaliar["itens"][number]): boolean {
+  if (item.produtoId || !item.movimentaEstoque) return false;
+  if (item.finalidade && isFinalidadeEntrada(item.finalidade) && finalidadeEhInsumo(item.finalidade)) return false;
+  return !(item.precoVendaDefinido != null && Number(item.precoVendaDefinido) > 0);
+}
+
+function retratoItens(entrada: EntradaParaAvaliar, margens: Margens = { vista: null, prazo: null }): ItemObservado[] {
   return entrada.itens.map((i) => ({
+    precisaPreco: precisaPrecoNovo(i),
+    precoSugerido: precisaPrecoNovo(i) ? precoPorMargem(i, margens.vista) : null,
     item: i.itemNumero,
     descricao: i.descricaoFornecedor,
     quantidade: Number(i.quantidade),
@@ -488,6 +617,7 @@ async function documentosParaOCiclo(scope: TenantScope, cfg: ConfigRotina) {
 async function observarEntradaNotas(scope: TenantScope, cfg: ConfigRotina): Promise<ResultadoCiclo> {
   const resultado: ResultadoCiclo = { observacao: true, importadas: 0, lancadas: 0, pendencias: 0, erros: 0, pendenciasFechadas: 0, novas: [] };
   const documentos = await documentosParaOCiclo(scope, cfg);
+  const margens = await margensDaEmpresa(scope);
 
   for (const doc of documentos) {
     const analise = await analisarNfeDistribuidaSemGravar(scope, doc.id, async (tx, entradaFiscalId) => {
@@ -498,7 +628,7 @@ async function observarEntradaNotas(scope: TenantScope, cfg: ConfigRotina): Prom
         total: Number(entrada.totalNota),
         parcelas: entrada.parcelas.length,
         avaliacao: avaliarEntrada(entrada, cfg.valorMaximoAuto),
-        itens: retratoItens(entrada)
+        itens: retratoItens(entrada, margens)
       };
     });
     if (analise.situacao === "SEM_XML" || analise.situacao === "JA_IMPORTADA") continue;
@@ -628,12 +758,14 @@ export async function executarRotinaEntradaNotas(
         tipo: "PENDENCIA",
         chave: `PENDENCIA:ENTRADA:${entrada.id}`,
         titulo,
-        mensagem: `Importei a nota (${moeda(total)}), mas não lancei: ${avaliacao.motivos[0]}${avaliacao.motivos.length > 1 ? ` (+${avaliacao.motivos.length - 1})` : ""}`,
+        mensagem: `Importei a nota (${moeda(total)}) e preciso da sua confirmação para lançar: ${avaliacao.motivos[0]}${avaliacao.motivos.length > 1 ? ` (+${avaliacao.motivos.length - 1})` : ""}`,
         entidade: "EntradaFiscal",
         entidadeId: entrada.id,
         link,
         valor: total,
-        detalhes: { motivos: avaliacao.motivos, documentoId: doc.id }
+        detalhes: JSON.parse(
+          JSON.stringify({ motivos: avaliacao.motivos, documentoId: doc.id, itens: retratoItens(entrada, await margensDaEmpresa(scope)) })
+        ) as Prisma.InputJsonValue
       });
       if (nova) resultado.novas.push({ tipo: "PENDENCIA", titulo });
       continue;
@@ -722,7 +854,9 @@ async function comunicar(scope: TenantScope, telefone: string | null, r: Resulta
       `🤖 *Agente operador* — ${resumo}`,
       ...r.novas.slice(0, 10).map((n) => `${n.tipo === "EXECUTADO" ? "✅" : n.tipo === "LANCARIA" ? "👀" : n.tipo === "ERRO" ? "⚠️" : "📝"} ${n.titulo}`),
       r.novas.length > 10 ? `… e mais ${r.novas.length - 10}.` : "",
-      "Detalhes e desfazer: ERP → Agente operador."
+      r.novas.some((n) => n.tipo === "PENDENCIA") && !r.observacao
+        ? "As pendências esperam sua confirmação: ERP → Agente operador → Confirmar e lançar."
+        : "Detalhes e desfazer: ERP → Agente operador."
     ].filter(Boolean);
     const config = await getWhatsappRuntime(scope).catch(() => null);
     await sendWhatsappText(config, telefone, linhas.join("\n")).catch(() => undefined);

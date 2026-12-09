@@ -38,6 +38,8 @@ type ItemObservado = {
   cfopFornecedor: string | null;
   cfopEntrada: string | null;
   movimentaEstoque: boolean;
+  precisaPreco?: boolean;
+  precoSugerido?: number | null;
 };
 
 /** De onde veio a finalidade, em palavras do usuário. */
@@ -78,13 +80,15 @@ function moeda(valor: number | null) {
  */
 export function AgenteOperadorPainel() {
   const [config, setConfig] = useState<Config | null>(null);
-  const [form, setForm] = useState({ ativo: false, entradaNotas: true, somenteObservar: true, teto: "", desde: "", telefone: "" });
+  const [form, setForm] = useState({ ativo: false, entradaNotas: true, somenteObservar: false, teto: "", desde: "", telefone: "" });
   const [atividades, setAtividades] = useState<Atividade[]>([]);
   const [pendenciasAbertas, setPendenciasAbertas] = useState(0);
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
+  /** Pendência em confirmação com itens que viram produto novo: preço de venda por item. */
+  const [confirmando, setConfirmando] = useState<{ id: string; precos: Record<string, string> } | null>(null);
 
   const carregar = useCallback(async () => {
     try {
@@ -160,8 +164,30 @@ export function AgenteOperadorPainel() {
     }
   }
 
-  async function agir(atividade: Atividade, acao: "desfazer" | "resolver" | "descartar") {
+  function iniciarConfirmacao(atividade: Atividade) {
+    const novos = atividade.itens.filter((i) => i.precisaPreco);
+    if (!novos.length) {
+      void agir(atividade, "confirmar");
+      return;
+    }
+    setConfirmando({
+      id: atividade.id,
+      precos: Object.fromEntries(novos.map((i) => [String(i.item), i.precoSugerido ? i.precoSugerido.toFixed(2).replace(".", ",") : ""]))
+    });
+  }
+
+  async function agir(atividade: Atividade, acao: "confirmar" | "desfazer" | "resolver" | "descartar") {
+    const comPrecos = acao === "confirmar" && confirmando?.id === atividade.id;
     if (acao === "desfazer" && !window.confirm(`Desfazer "${atividade.titulo}"? A entrada será estornada (estoque e contas a pagar voltam).`)) return;
+    if (
+      acao === "confirmar" &&
+      !comPrecos &&
+      !window.confirm(
+        `Lançar "${atividade.titulo.replace(/ precisa de conferência$/, "")}" como está na lista? ` +
+          "Itens sem produto viram produto novo; estoque e contas a pagar são gerados. Dá para desfazer depois."
+      )
+    )
+      return;
     setBusy(true);
     setErro("");
     setAviso("");
@@ -169,11 +195,19 @@ export function AgenteOperadorPainel() {
       const res = await fetch(`/api/erp/agente-operador/atividades/${atividade.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ acao })
+        body: JSON.stringify({
+          acao,
+          ...(comPrecos && confirmando
+            ? { precos: Object.fromEntries(Object.entries(confirmando.precos).map(([k, v]) => [k, Number(v.replace(/\./g, "").replace(",", "."))])) }
+            : {})
+        })
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(data.error || "Falha na ação.");
-      setAviso(acao === "desfazer" ? "Lançamento desfeito (entrada estornada)." : "Pendência encerrada.");
+      if (comPrecos) setConfirmando(null);
+      setAviso(
+        acao === "confirmar" ? "Nota lançada." : acao === "desfazer" ? "Lançamento desfeito (entrada estornada)." : "Pendência encerrada."
+      );
       await carregar();
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Falha na ação.");
@@ -227,7 +261,8 @@ export function AgenteOperadorPainel() {
           <p className="muted">
             Lança sozinho só quando todos os itens já estão vinculados com confiança (fornecedor conhecido ou GTIN),
             a finalidade veio do cadastro ou de uma regra De/Para, as duplicatas do XML fecham com o total e a nota
-            não é devolução, transferência, bonificação ou imobilizado. Notas com produto novo ou dúvida ficam como pendência.
+            não é devolução, transferência, bonificação ou imobilizado. As demais ficam aqui com o que ele faria em
+            cada item: confira e use “Confirmar e lançar” (ou abra a nota para ajustar).
           </p>
           <p className="muted">
             Última execução: {dataHora(config?.ultimaExecucaoEm ?? null)}
@@ -306,7 +341,26 @@ export function AgenteOperadorPainel() {
                             ))}
                           </ul>
                         ) : null}
-                        {a.itens.length ? <ItensObservados itens={a.itens} /> : null}
+                        {a.itens.length ? (
+                          <ItensObservados
+                            itens={a.itens}
+                            precos={confirmando?.id === a.id ? confirmando.precos : undefined}
+                            onPreco={(item, valor) =>
+                              setConfirmando((c) => (c ? { ...c, precos: { ...c.precos, [item]: valor } } : c))
+                            }
+                          />
+                        ) : null}
+                        {confirmando?.id === a.id ? (
+                          <div className="actions" style={{ marginTop: 8 }}>
+                            <span className="muted">Confira o preço de venda dos produtos novos (sugerido pela margem padrão).</span>
+                            <button type="button" className="btn-erp primary xs" disabled={busy} onClick={() => void agir(a, "confirmar")}>
+                              Lançar agora
+                            </button>
+                            <button type="button" className="btn-erp xs" disabled={busy} onClick={() => setConfirmando(null)}>
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : null}
                       </td>
                       <td className="mono">{moeda(a.valor)}</td>
                       <td>
@@ -323,6 +377,11 @@ export function AgenteOperadorPainel() {
                           ) : null}
                           {a.tipo === "PENDENCIA" && a.status === "ABERTA" ? (
                             <>
+                              {a.itens.length ? (
+                                <button type="button" className="btn-erp primary xs" disabled={busy} onClick={() => iniciarConfirmacao(a)}>
+                                  Confirmar e lançar
+                                </button>
+                              ) : null}
                               <button type="button" className="btn-erp xs" disabled={busy} onClick={() => void agir(a, "resolver")}>
                                 Resolvido
                               </button>
@@ -346,7 +405,15 @@ export function AgenteOperadorPainel() {
 }
 
 /** Retrato dos itens de uma nota observada: como cada um entraria. */
-function ItensObservados({ itens }: { itens: ItemObservado[] }) {
+function ItensObservados({
+  itens,
+  precos,
+  onPreco
+}: {
+  itens: ItemObservado[];
+  precos?: Record<string, string>;
+  onPreco?: (item: string, valor: string) => void;
+}) {
   return (
     <table className="erp-table" style={{ marginTop: 8 }}>
       <thead>
@@ -371,6 +438,17 @@ function ItensObservados({ itens }: { itens: ItemObservado[] }) {
               ) : (
                 <span className="muted">{i.movimentaEstoque ? "produto novo" : "não entra no estoque"}</span>
               )}
+              {precos && precos[String(i.item)] !== undefined ? (
+                <label style={{ display: "block", marginTop: 4 }}>
+                  <span className="muted">Preço de venda (R$)</span>
+                  <input
+                    inputMode="decimal"
+                    value={precos[String(i.item)]}
+                    onChange={(e) => onPreco?.(String(i.item), e.target.value)}
+                    style={{ width: 110, display: "block" }}
+                  />
+                </label>
+              ) : null}
             </td>
             <td>
               {i.finalidade ?? "—"}

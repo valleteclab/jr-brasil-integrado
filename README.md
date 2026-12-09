@@ -67,9 +67,10 @@ por padrão). Faz sozinho rotinas do dia a dia e avisa o que fez (painel ERP →
 WhatsApp). Primeira rotina: entrada das NF-e recebidas da SEFAZ. Só lança notas com vínculo,
 finalidade e duplicatas confiáveis; o resto vira pendência com o motivo, e todo lançamento
 pode ser desfeito. Roda pelo cron `/api/cron/agente-operador` (mesmo `CRON_SECRET` da
-distribuição). Começa no modo **só observar** (padrão): analisa cada nota como o lançamento faria
-(vínculo, finalidade, CFOP de entrada) numa transação desfeita e só mostra o que faria, sem gravar
-nada; o cliente desmarca quando confiar. Teste: `npm run test:agente-operador`; simulação com notas
+distribuição). Nota com confiança total é lançada sozinha; as demais viram pendência mostrando,
+item a item, o produto, a finalidade e o CFOP que serão usados, e a pessoa só clica em **Confirmar
+e lançar** (informando o preço de venda dos produtos novos, já sugerido pela margem padrão). Há
+também o modo opcional **só observar**, que analisa as notas sem gravar nada. Teste: `npm run test:agente-operador`; simulação com notas
 fictícias: `npm run simular:agente-operador`. Detalhes em `STATUS.md` (2026-12-08, "Agente operador").
 
 ## WhatsApp comercial próprio
