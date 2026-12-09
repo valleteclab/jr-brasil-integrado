@@ -73,12 +73,37 @@ function round2(v: number): number {
 
 type ChaveAnalitica = string;
 
+/**
+ * VL_OPR de cada item (Guia Prático, C190): mercadoria líquida de desconto + despesas acessórias
+ * (frete, seguro, outras — rateados pelo valor dos itens) + ICMS-ST/FCP-ST + IPI. Os tributos
+ * destacados sem crédito chegam em `valorAdicionalOperacao`. Assim a soma dos C190 do documento
+ * fecha com o VL_DOC do C100 (antes ficavam de fora frete, IPI não recuperável e ST da entrada).
+ */
+export function valoresOperacaoDoDocumento(doc: SpedDocumento): number[] {
+  const liquidos = doc.itens.map((i) => Math.max(0, i.valorItem - i.valorDesconto));
+  const totalLiquido = liquidos.reduce((s, v) => s + v, 0);
+  const acessorias = round2((doc.valorFrete || 0) + (doc.valorSeguro || 0) + (doc.outrasDespesas || 0));
+  let rateado = 0;
+  return doc.itens.map((item, idx) => {
+    let parte = 0;
+    if (acessorias > 0) {
+      if (idx === doc.itens.length - 1) parte = round2(acessorias - rateado);
+      else {
+        parte = totalLiquido > 0 ? round2((acessorias * liquidos[idx]) / totalLiquido) : round2(acessorias / doc.itens.length);
+        rateado = round2(rateado + parte);
+      }
+    }
+    return round2(item.valorItem - item.valorDesconto + item.valorIcmsSt + item.valorIpi + (item.valorAdicionalOperacao ?? 0) + parte);
+  });
+}
+
 /** Agrega itens por CST_ICMS + CFOP + alíquota (registro analítico C190). */
 function agregarAnalitico(documentos: SpedDocumento[]): Map<ChaveAnalitica, SpedLinhaCfop> {
   const mapa = new Map<ChaveAnalitica, SpedLinhaCfop>();
   for (const doc of documentos) {
     if (doc.cancelado) continue;
-    for (const item of doc.itens) {
+    const valoresOperacao = valoresOperacaoDoDocumento(doc);
+    for (const [idx, item] of doc.itens.entries()) {
       const chave = `${item.cstIcms}|${item.cfop}|${campoNumero(item.aliquotaIcms)}`;
       const atual = mapa.get(chave) ?? {
         cfop: item.cfop,
@@ -92,9 +117,7 @@ function agregarAnalitico(documentos: SpedDocumento[]): Map<ChaveAnalitica, Sped
         valorReducaoBc: 0,
         valorIpi: 0
       };
-      // VL_OPR: valor da operação (item + ST + IPI quando não recuperável compõe o custo,
-      // mas para o analítico usamos item líquido de desconto + ST + IPI, como no documento).
-      atual.valorOperacao = round2(atual.valorOperacao + item.valorItem - item.valorDesconto + item.valorIcmsSt + item.valorIpi);
+      atual.valorOperacao = round2(atual.valorOperacao + valoresOperacao[idx]);
       atual.baseIcms = round2(atual.baseIcms + item.baseIcms);
       atual.valorIcms = round2(atual.valorIcms + item.valorIcms);
       atual.baseIcmsSt = round2(atual.baseIcmsSt + item.baseIcmsSt);
