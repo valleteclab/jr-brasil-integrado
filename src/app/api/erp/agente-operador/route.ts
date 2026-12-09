@@ -14,7 +14,8 @@ import {
 export const dynamic = "force-dynamic";
 
 // Painel do agente operador: configuração da empresa + atividades recentes (o que o agente lançou,
-// o que deixou como pendência e o que falhou). Filtros opcionais: ?tipo=PENDENCIA&status=ABERTA&limite=50.
+// o que deixou como pendência, o que falhou e, no modo "só observar", o que faria: tipo OBSERVADO). Filtros
+// opcionais: ?tipo=PENDENCIA|OBSERVADO&status=ABERTA&limite=50.
 export async function GET(request: Request) {
   try {
     await requireModulo("entradas-fiscais");
@@ -38,6 +39,7 @@ export async function GET(request: Request) {
 }
 
 // Liga/desliga o agente operador e ajusta seus limites (só administrador): ativo, entradaNotas,
+// somenteObservar (true = só analisa e mostra o que faria, sem gravar nada; padrão ao ativar),
 // valorMaximoAuto (teto por nota para lançar sozinho; null = sem teto), processarDesde (AAAA-MM-DD)
 // e whatsappTelefone (recebe o resumo de cada ciclo).
 export async function PUT(request: Request) {
@@ -48,6 +50,7 @@ export async function PUT(request: Request) {
     const body = (await request.json().catch(() => ({}))) as {
       ativo?: unknown;
       entradaNotas?: unknown;
+      somenteObservar?: unknown;
       valorMaximoAuto?: unknown;
       processarDesde?: unknown;
       whatsappTelefone?: unknown;
@@ -55,6 +58,7 @@ export async function PUT(request: Request) {
     const config = await salvarConfigAgenteOperador(scope, session.usuarioId, {
       ativo: typeof body.ativo === "boolean" ? body.ativo : undefined,
       entradaNotas: typeof body.entradaNotas === "boolean" ? body.entradaNotas : undefined,
+      somenteObservar: typeof body.somenteObservar === "boolean" ? body.somenteObservar : undefined,
       valorMaximoAuto:
         body.valorMaximoAuto === null || body.valorMaximoAuto === ""
           ? null

@@ -11,6 +11,8 @@
  *          - distribuidor com item nunca visto → pendência;
  *          - nota acima do teto → pendência;
  *          - nota de transporte (empresa não é destinatária) → erro, não vira entrada.
+ *          Antes de lançar, o agente passa um ciclo em modo "só observar" nessas mesmas notas: diz o
+ *          que faria (vínculo, finalidade, CFOP de cada item) sem gravar nada.
  *
  * Uso:
  *   npx tsx scripts/simular-agente-operador.ts            roda e imprime o relatório
@@ -201,7 +203,7 @@ async function main() {
 
   // Dono do SaaS libera o módulo; admin do cliente liga com teto de R$ 5.000 por nota.
   await prisma.tenant.update({ where: { id: base.tenantId }, data: { agenteOperadorHabilitado: true } });
-  await ag.salvarConfigAgenteOperador(base, admin.usuarioId, { ativo: true, entradaNotas: true, valorMaximoAuto: 5000, processarDesde: venc(-7) });
+  await ag.salvarConfigAgenteOperador(base, admin.usuarioId, { ativo: true, entradaNotas: true, somenteObservar: false, valorMaximoAuto: 5000, processarDesde: venc(-7) });
 
   const relatorio: string[] = [];
   const log = (s = "") => {
@@ -218,7 +220,7 @@ async function main() {
   const ciclo = async (titulo: string) => {
     const r = await ag.executarCicloEmpresa(base);
     log(`**Ciclo do agente (${titulo})**: ${r ? ag.resumoCiclo(r) : "não rodou"}.`);
-    for (const n of r?.novas ?? []) log(`- ${n.tipo === "EXECUTADO" ? "✅" : n.tipo === "ERRO" ? "⚠️" : "📝"} ${n.titulo}`);
+    for (const n of r?.novas ?? []) log(`- ${n.tipo === "EXECUTADO" ? "✅" : n.tipo === "LANCARIA" ? "👀" : n.tipo === "ERRO" ? "⚠️" : "📝"} ${n.titulo}`);
     log();
     return r;
   };
@@ -324,6 +326,28 @@ async function main() {
   log(`- NF 9001 ${TRANSP.nome}: a JR só transporta; o destinatário é outro CNPJ`);
   log();
   const antesDia2 = await saldo();
+
+  // Primeiro só observando: o agente diz o que faria, sem gravar nada.
+  await ag.salvarConfigAgenteOperador(base, admin.usuarioId, { somenteObservar: true });
+  await ciclo("dia 2, só observando");
+  const observadas = await prisma.agenteOperadorAtividade.findMany({ where: { ...base, tipo: "OBSERVADO" }, orderBy: { criadoEm: "asc" } });
+  log("| Nota | Decisão | Item | Vincularia a | Finalidade (origem) | CFOP de entrada |");
+  log("| --- | --- | --- | --- | --- | --- |");
+  for (const a of observadas) {
+    const d = (a.detalhes ?? {}) as { decisao?: string; itens?: ag.ItemObservado[] };
+    const decisao = d.decisao === "LANCARIA" ? "lançaria" : d.decisao === "PENDENCIA" ? "conferência" : "erro";
+    if (!d.itens?.length) log(`| ${a.titulo} | ${decisao} | — | — | — | — |`);
+    for (const i of d.itens ?? []) {
+      log(`| ${a.titulo.replace(/^(Lançaria a|Deixaria a) /, "").replace(/ para conferência$/, "")} | ${decisao} | ${i.descricao} | ${i.produto ? `${i.produto} (${i.confianca}%)` : "produto novo"} | ${i.finalidade} (${i.finalidadeOrigem}) | **${i.cfopEntrada}** |`);
+    }
+  }
+  const nadaGravado = (await prisma.entradaFiscal.count({ where: { ...base, chaveAcesso: { in: [n1002.chave, n2001.chave, n1003.chave, n1004.chave, n9001.chave] } } })) === 0;
+  log();
+  log(`Entradas criadas pela observação: ${nadaGravado ? "nenhuma" : "ALGUMA (erro!)"}; estoque igual: ${JSON.stringify(await saldo()) === JSON.stringify(antesDia2) ? "sim" : "NÃO"}.`);
+  log();
+
+  // Cliente confere e desliga o "só observar": o próximo ciclo lança de verdade.
+  await ag.salvarConfigAgenteOperador(base, admin.usuarioId, { somenteObservar: false });
   await ciclo("dia 2");
 
   for (const [nota, rotulo] of [[n1002, "NF 1002 — lançada sozinha"], [n2001, "NF 2001 — lançada sozinha"], [n1003, "NF 1003 — pendência"], [n1004, "NF 1004 — pendência"]] as const) {

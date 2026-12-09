@@ -4047,6 +4047,10 @@ model AgenteOperadorConfig {
   ativo             Boolean   @default(false)
   /// Rotina "Entrada de notas": importa NF-e recebidas (distribuição DF-e) e lança as de alta confiança.
   entradaNotas      Boolean   @default(true)
+  /// Modo "só observar": analisa as notas e registra o que FARIA (lançar ou deixar para conferir,
+  /// com vínculo, finalidade e CFOP de cada item), sem gravar nada. Ligado por padrão: o cliente
+  /// confere alguns dias antes de deixar o agente lançar.
+  somenteObservar   Boolean   @default(true)
   /// Teto por nota para lançar sozinho; acima disso vira pendência. Nulo = sem teto.
   valorMaximoAuto   Decimal?  @db.Decimal(14, 2)
   /// Só considera NF-e emitidas a partir desta data (evita lançar histórico antigo ao ativar).

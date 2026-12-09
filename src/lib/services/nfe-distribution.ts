@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import type { TenantScope } from "@/lib/auth/dev-session";
 import { createAuditLog } from "@/lib/audit/audit-service";
 import { getFiscalRuntimeConfig } from "@/domains/fiscal/application/fiscal-config-use-cases";
-import { importNfeXml } from "@/domains/products/application/fiscal-entry-use-cases";
+import { importNfeXml, importNfeXmlTx } from "@/domains/products/application/fiscal-entry-use-cases";
 import { syncNfseDistribution } from "@/lib/services/nfse-distribution";
 import {
   consultarDistribuicaoDFe,
@@ -890,6 +890,71 @@ export async function importDistributedNfeFromStoredXml(
     }).catch(() => undefined);
     throw error;
   }
+}
+
+class DesfazerAnalise extends Error {}
+
+export type AnaliseSemGravar<T> =
+  | { situacao: "SEM_XML" }
+  | { situacao: "JA_IMPORTADA"; entradaFiscalId: string }
+  | { situacao: "ERRO"; mensagem: string }
+  | { situacao: "ANALISADA"; resultado: T };
+
+/**
+ * Modo "só observar" do agente operador: faz a MESMA importação de `importDistributedNfeFromStoredXml`
+ * (vínculo de produto, finalidade, CFOP de entrada, duplicatas) numa transação que é sempre desfeita.
+ * `avaliar` lê a entrada montada dentro da transação e devolve o que interessa. Nada fica gravado:
+ * nem a entrada, nem o fornecedor novo, nem o status do documento da distribuição.
+ */
+export async function analisarNfeDistribuidaSemGravar<T>(
+  scope: TenantScope,
+  localDocumentId: string,
+  avaliar: (tx: Prisma.TransactionClient, entradaFiscalId: string) => Promise<T>
+): Promise<AnaliseSemGravar<T>> {
+  const doc = await prisma.distribuicaoNfeDocumento.findFirst({
+    where: { id: localDocumentId, tenantId: scope.tenantId, empresaId: scope.empresaId }
+  });
+  if (!doc) return { situacao: "ERRO", mensagem: "Documento de distribuição não encontrado." };
+  if (!doc.chaveAcesso) return { situacao: "ERRO", mensagem: "Documento sem chave de acesso." };
+
+  const existente = await prisma.entradaFiscal.findFirst({
+    where: { tenantId: scope.tenantId, empresaId: scope.empresaId, chaveAcesso: doc.chaveAcesso },
+    select: { id: true }
+  });
+  if (existente) return { situacao: "JA_IMPORTADA", entradaFiscalId: existente.id };
+
+  const payload = doc.payload as { xml?: unknown } | null;
+  const xml = typeof payload?.xml === "string" && (payload.xml.includes("<NFe") || payload.xml.includes("<nfeProc")) ? payload.xml : "";
+  if (!xml) return { situacao: "SEM_XML" };
+
+  const empresa = await prisma.empresa.findFirst({
+    where: { id: scope.empresaId, tenantId: scope.tenantId },
+    select: { cnpj: true }
+  });
+  const destinatario = destinatarioDoXml(xml);
+  if (!destinatario || onlyDigits(destinatario) !== onlyDigits(empresa?.cnpj ?? "")) {
+    return {
+      situacao: "ERRO",
+      mensagem: `NF-e não é destinada a esta empresa (destinatário ${destinatario || "não identificado"}); não vira entrada.`
+    };
+  }
+
+  let resultado: T | undefined;
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        const importado = await importNfeXmlTx(tx, scope, xml);
+        resultado = await avaliar(tx, importado.id);
+        throw new DesfazerAnalise();
+      },
+      { maxWait: 15000, timeout: 120000 }
+    );
+  } catch (error) {
+    if (!(error instanceof DesfazerAnalise)) {
+      return { situacao: "ERRO", mensagem: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  return { situacao: "ANALISADA", resultado: resultado as T };
 }
 
 export async function importDistributedNfe(scope: TenantScope, localDocumentId: string) {

@@ -150,8 +150,37 @@ async function comBanco() {
     await ag.salvarConfigAgenteOperador(scope, admin.usuarioId, { ativo: false });
     assert.equal(await ag.executarCicloEmpresa(scope), null);
 
-    await ag.salvarConfigAgenteOperador(scope, admin.usuarioId, { ativo: true, entradaNotas: true, valorMaximoAuto: 500, processarDesde: "2026-12-01", whatsappTelefone: null });
     const saldoAntes = await prisma.estoqueSaldo.aggregate({ where: { ...scope, produtoId: produto.id }, _sum: { quantidade: true } });
+
+    // Modo "só observar" (padrão): analisa como o lançamento faria e NÃO grava nada.
+    await ag.salvarConfigAgenteOperador(scope, admin.usuarioId, { ativo: true, entradaNotas: true, valorMaximoAuto: 500, processarDesde: "2026-12-01", whatsappTelefone: null });
+    assert.equal((await ag.obterConfigAgenteOperador(scope)).somenteObservar, true, "observar é o padrão");
+    const xmlsAntes = await prisma.xmlImportacao.count({ where: scope });
+    const o1 = await ag.executarCicloEmpresa(scope);
+    assert.ok(o1?.observacao);
+    assert.deepEqual([o1.lancadas, o1.pendencias, o1.erros], [1, 1, 1], `observação: ${JSON.stringify(o1)}`);
+    assert.equal(await prisma.entradaFiscal.count({ where: { ...scope, chaveAcesso: { in: [chave(1), chave(2), chave(3)] } } }), 0, "observar não cria entrada");
+    assert.equal(await prisma.xmlImportacao.count({ where: scope }), xmlsAntes, "observar não guarda XML importado");
+    const docsObservados = await prisma.distribuicaoNfeDocumento.findMany({ where: { id: { in: criados.docs } } });
+    assert.ok(docsObservados.every((d) => d.status === "LISTADO" && !d.entradaFiscalId), "documentos continuam em Notas recebidas");
+    const saldoObservado = await prisma.estoqueSaldo.aggregate({ where: { ...scope, produtoId: produto.id }, _sum: { quantidade: true } });
+    assert.equal(Number(saldoObservado._sum.quantidade ?? 0), Number(saldoAntes._sum.quantidade ?? 0), "observar não mexe no estoque");
+    const observadas = (await ag.listarAtividadesAgenteOperador(scope, { tipo: "OBSERVADO", limite: 200 })).itens.filter((a) => criados.docs.includes(a.entidadeId ?? ""));
+    assert.equal(observadas.length, 3);
+    const lancaria = observadas.find((a) => a.decisao === "LANCARIA");
+    assert.ok(lancaria && lancaria.itens.length === 1, JSON.stringify(observadas));
+    assert.match(lancaria.itens[0].produto ?? "", new RegExp(`AGT-${sufixo}`));
+    assert.equal(lancaria.itens[0].finalidade, "REVENDA");
+    assert.equal(lancaria.itens[0].finalidadeOrigem, "PRODUTO_FISCAL");
+    assert.match(lancaria.itens[0].cfopEntrada ?? "", /^[12]102$/);
+    const conferiria = observadas.find((a) => a.decisao === "PENDENCIA");
+    assert.ok(conferiria?.motivos.some((m) => /sem produto vinculado/.test(m)), JSON.stringify(conferiria));
+    assert.ok(observadas.some((a) => a.decisao === "ERRO" && /não é destinada/.test(a.mensagem)));
+    const o2 = await ag.executarCicloEmpresa(scope);
+    assert.deepEqual([o2?.importadas, o2?.novas.length], [0, 0], "não observa de novo a mesma nota");
+
+    // Desligar o "só observar": as mesmas notas agora são lançadas de verdade.
+    await ag.salvarConfigAgenteOperador(scope, admin.usuarioId, { somenteObservar: false });
 
     const r1 = await ag.executarCicloEmpresa(scope);
     assert.ok(r1);
@@ -175,7 +204,7 @@ async function comBanco() {
     assert.equal(entradaPendente?.status, "AGUARDANDO_CONFERENCIA");
 
     const lista = await ag.listarAtividadesAgenteOperador(scope, { limite: 200 });
-    const minhas = lista.itens.filter((a) => criados.entradas.includes(a.entidadeId ?? "") || criados.docs.includes(a.entidadeId ?? ""));
+    const minhas = lista.itens.filter((a) => a.tipo !== "OBSERVADO" && (criados.entradas.includes(a.entidadeId ?? "") || criados.docs.includes(a.entidadeId ?? "")));
     assert.equal(minhas.length, 3);
     const executado = minhas.find((a) => a.tipo === "EXECUTADO");
     const pendencia = minhas.find((a) => a.tipo === "PENDENCIA");
@@ -213,7 +242,7 @@ async function comBanco() {
     // Escopo: outra empresa não enxerga nem age sobre as atividades desta.
     const outro = { tenantId: "tenant-inexistente", empresaId: scope.empresaId };
     await assert.rejects(() => ag.encerrarPendencia(outro, admin.usuarioId, pendencia.id, "DESCARTADA"), /não encontrada/);
-    console.log("OK ciclo: módulo por cliente, lança, pendência, erro, idempotente, desfazer, fecha pendência, escopo");
+    console.log("OK ciclo: módulo por cliente, só observar (nada gravado), lança, pendência, erro, idempotente, desfazer, fecha pendência, escopo");
   } finally {
     const entradas = Array.from(new Set(criados.entradas));
     await prisma.agenteOperadorAtividade.deleteMany({ where: { empresaId: scope.empresaId, OR: [{ entidadeId: { in: [...entradas, ...criados.docs] } }] } });
@@ -236,7 +265,7 @@ async function comBanco() {
     if (cfgAntes) {
       await prisma.agenteOperadorConfig.update({
         where: { empresaId: scope.empresaId },
-        data: { ativo: cfgAntes.ativo, entradaNotas: cfgAntes.entradaNotas, valorMaximoAuto: cfgAntes.valorMaximoAuto, processarDesde: cfgAntes.processarDesde, whatsappTelefone: cfgAntes.whatsappTelefone }
+        data: { ativo: cfgAntes.ativo, entradaNotas: cfgAntes.entradaNotas, somenteObservar: cfgAntes.somenteObservar, valorMaximoAuto: cfgAntes.valorMaximoAuto, processarDesde: cfgAntes.processarDesde, whatsappTelefone: cfgAntes.whatsappTelefone }
       });
     } else {
       await prisma.agenteOperadorConfig.deleteMany({ where: { empresaId: scope.empresaId } });

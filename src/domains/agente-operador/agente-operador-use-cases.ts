@@ -5,7 +5,7 @@ import { createAuditLog } from "@/lib/audit/audit-service";
 import { publishRealtime } from "@/lib/realtime/broker";
 import { notificar } from "@/domains/comunicacao/application/comunicacao-use-cases";
 import { getWhatsappRuntime, sendWhatsappText } from "@/lib/whatsapp/whatsapp-service";
-import { importDistributedNfeFromStoredXml } from "@/lib/services/nfe-distribution";
+import { analisarNfeDistribuidaSemGravar, importDistributedNfeFromStoredXml } from "@/lib/services/nfe-distribution";
 import { processFiscalEntry, reverseFiscalEntry } from "@/domains/products/application/fiscal-entry-use-cases";
 import { ModuloBloqueadoError } from "@/lib/auth/tenant-features";
 import { avaliarEntradaParaLancamento, moeda } from "./entrada-notas-regras";
@@ -44,6 +44,7 @@ export async function assertAgenteOperadorLiberado(scope: TenantScope): Promise<
 export type AgenteOperadorConfigDto = {
   ativo: boolean;
   entradaNotas: boolean;
+  somenteObservar: boolean;
   valorMaximoAuto: number | null;
   processarDesde: string | null;
   whatsappTelefone: string | null;
@@ -54,6 +55,7 @@ export type AgenteOperadorConfigDto = {
 function configDto(cfg: {
   ativo: boolean;
   entradaNotas: boolean;
+  somenteObservar: boolean;
   valorMaximoAuto: Prisma.Decimal | null;
   processarDesde: Date | null;
   whatsappTelefone: string | null;
@@ -63,6 +65,7 @@ function configDto(cfg: {
   return {
     ativo: cfg?.ativo ?? false,
     entradaNotas: cfg?.entradaNotas ?? true,
+    somenteObservar: cfg?.somenteObservar ?? true,
     valorMaximoAuto: cfg?.valorMaximoAuto != null ? Number(cfg.valorMaximoAuto) : null,
     processarDesde: cfg?.processarDesde?.toISOString() ?? null,
     whatsappTelefone: cfg?.whatsappTelefone ?? null,
@@ -81,6 +84,7 @@ export async function obterConfigAgenteOperador(scope: TenantScope): Promise<Age
 export type SalvarConfigInput = {
   ativo?: boolean;
   entradaNotas?: boolean;
+  somenteObservar?: boolean;
   valorMaximoAuto?: number | null;
   processarDesde?: string | null;
   whatsappTelefone?: string | null;
@@ -121,6 +125,7 @@ export async function salvarConfigAgenteOperador(
   const data = {
     ativo: input.ativo,
     entradaNotas: input.entradaNotas,
+    somenteObservar: input.somenteObservar,
     valorMaximoAuto: input.valorMaximoAuto === undefined ? undefined : input.valorMaximoAuto,
     processarDesde: processarDesde !== undefined ? processarDesde : desdePadrao,
     whatsappTelefone: telefone,
@@ -160,8 +165,24 @@ export type AtividadeDto = {
   entidadeId: string | null;
   valor: number | null;
   motivos: string[];
+  /** Modo "só observar": o que o agente faria ("LANCARIA" | "PENDENCIA" | "ERRO") e o retrato de cada item. */
+  decisao: string | null;
+  itens: ItemObservado[];
   criadoEm: string;
   resolvidoEm: string | null;
+};
+
+export type ItemObservado = {
+  item: number;
+  descricao: string;
+  quantidade: number;
+  produto: string | null;
+  confianca: number | null;
+  finalidade: string | null;
+  finalidadeOrigem: string | null;
+  cfopFornecedor: string | null;
+  cfopEntrada: string | null;
+  movimentaEstoque: boolean;
 };
 
 export async function listarAtividadesAgenteOperador(
@@ -187,7 +208,7 @@ export async function listarAtividadesAgenteOperador(
   return {
     pendenciasAbertas,
     itens: itens.map((a) => {
-      const detalhes = (a.detalhes ?? {}) as { motivos?: unknown };
+      const detalhes = (a.detalhes ?? {}) as { motivos?: unknown; decisao?: unknown; itens?: unknown };
       return {
         id: a.id,
         rotina: a.rotina,
@@ -200,6 +221,8 @@ export async function listarAtividadesAgenteOperador(
         entidadeId: a.entidadeId,
         valor: a.valor != null ? Number(a.valor) : null,
         motivos: Array.isArray(detalhes.motivos) ? detalhes.motivos.map(String) : [],
+        decisao: typeof detalhes.decisao === "string" ? detalhes.decisao : null,
+        itens: Array.isArray(detalhes.itens) ? (detalhes.itens as ItemObservado[]) : [],
         criadoEm: a.criadoEm.toISOString(),
         resolvidoEm: a.resolvidoEm?.toISOString() ?? null
       };
@@ -209,7 +232,7 @@ export async function listarAtividadesAgenteOperador(
 
 type RegistroAtividade = {
   rotina: string;
-  tipo: "EXECUTADO" | "PENDENCIA" | "ERRO" | "DESFEITO";
+  tipo: "EXECUTADO" | "PENDENCIA" | "ERRO" | "DESFEITO" | "OBSERVADO";
   chave: string;
   titulo: string;
   mensagem: string;
@@ -310,6 +333,8 @@ export async function desfazerAtividade(scope: TenantScope, usuarioId: string, a
 // ─── Rotina: entrada de notas ───────────────────────────────────────────────────
 
 export type ResultadoCiclo = {
+  /** Ciclo em modo "só observar": lancadas/pendencias/erros contam o que o agente FARIA. */
+  observacao: boolean;
   importadas: number;
   lancadas: number;
   pendencias: number;
@@ -318,8 +343,12 @@ export type ResultadoCiclo = {
   novas: Array<{ tipo: string; titulo: string }>;
 };
 
-async function carregarEntradaParaAvaliar(scope: TenantScope, entradaFiscalId: string) {
-  return prisma.entradaFiscal.findFirst({
+async function carregarEntradaParaAvaliar(
+  scope: TenantScope,
+  entradaFiscalId: string,
+  db: Prisma.TransactionClient = prisma
+) {
+  return db.entradaFiscal.findFirst({
     where: { id: entradaFiscalId, tenantId: scope.tenantId, empresaId: scope.empresaId },
     include: {
       fornecedor: { select: { razaoSocial: true, nomeFantasia: true } },
@@ -336,7 +365,9 @@ async function carregarEntradaParaAvaliar(scope: TenantScope, entradaFiscalId: s
           revisarVinculo: true,
           finalidade: true,
           finalidadeOrigem: true,
-          movimentaEstoque: true
+          cfopEntradaDerivado: true,
+          movimentaEstoque: true,
+          produto: { select: { sku: true, nome: true } }
         },
         orderBy: { itemNumero: "asc" }
       }
@@ -375,17 +406,61 @@ async function fecharPendenciasResolvidas(scope: TenantScope): Promise<number> {
   return fechar.length;
 }
 
-export async function executarRotinaEntradaNotas(
-  scope: TenantScope,
-  cfg: { valorMaximoAuto: number | null; processarDesde: Date | null }
-): Promise<ResultadoCiclo> {
-  const resultado: ResultadoCiclo = { importadas: 0, lancadas: 0, pendencias: 0, erros: 0, pendenciasFechadas: 0, novas: [] };
-  resultado.pendenciasFechadas = await fecharPendenciasResolvidas(scope);
+type EntradaParaAvaliar = NonNullable<Awaited<ReturnType<typeof carregarEntradaParaAvaliar>>>;
 
-  // NF-e já baixadas pela distribuição e ainda sem entrada (o XML completo é conferido na
-  // importação; resumo sem procNFe é pulado). Só LISTADO:
-  // um documento que falhou (ERRO) não é retentado em loop — vira uma atividade de erro e a pessoa
-  // reimporta pela tela de distribuição.
+function avaliarEntrada(entrada: EntradaParaAvaliar, valorMaximo: number | null) {
+  return avaliarEntradaParaLancamento(
+    {
+      status: entrada.status,
+      totalNota: Number(entrada.totalNota),
+      itens: entrada.itens.map((i) => ({
+        ...i,
+        quantidade: Number(i.quantidade),
+        confiancaVinculo: i.confiancaVinculo != null ? Number(i.confiancaVinculo) : null
+      })),
+      parcelas: entrada.parcelas.map((p) => ({ valor: Number(p.valor), vencimento: p.vencimento }))
+    },
+    { valorMaximo }
+  );
+}
+
+function retratoItens(entrada: EntradaParaAvaliar): ItemObservado[] {
+  return entrada.itens.map((i) => ({
+    item: i.itemNumero,
+    descricao: i.descricaoFornecedor,
+    quantidade: Number(i.quantidade),
+    produto: i.produto ? `${i.produto.sku} · ${i.produto.nome}` : null,
+    confianca: i.confiancaVinculo != null ? Number(i.confiancaVinculo) : null,
+    finalidade: i.finalidade ?? null,
+    finalidadeOrigem: i.finalidadeOrigem ?? null,
+    cfopFornecedor: i.cfop ?? null,
+    cfopEntrada: i.cfopEntradaDerivado ?? null,
+    movimentaEstoque: i.movimentaEstoque
+  }));
+}
+
+type ConfigRotina = { valorMaximoAuto: number | null; processarDesde: Date | null; somenteObservar?: boolean };
+
+/**
+ * Documentos da distribuição ainda sem entrada que a rotina deve olhar neste ciclo. Os que já
+ * foram tratados (no modo normal) ou já observados (no modo observar) ficam de fora ANTES do
+ * limite, para não ocuparem para sempre as vagas do ciclo.
+ */
+async function documentosParaOCiclo(scope: TenantScope, cfg: ConfigRotina) {
+  const tratadas = await prisma.agenteOperadorAtividade.findMany({
+    where: {
+      tenantId: scope.tenantId,
+      empresaId: scope.empresaId,
+      rotina: ROTINA_ENTRADA_NOTAS,
+      ...(cfg.somenteObservar ? { tipo: "OBSERVADO" } : { tipo: { not: "OBSERVADO" } })
+    },
+    select: { detalhes: true }
+  });
+  const ignorar = new Set(
+    tratadas
+      .map((a) => (a.detalhes as { documentoId?: unknown } | null)?.documentoId)
+      .filter((id): id is string => typeof id === "string")
+  );
   const documentos = await prisma.distribuicaoNfeDocumento.findMany({
     where: {
       tenantId: scope.tenantId,
@@ -395,19 +470,116 @@ export async function executarRotinaEntradaNotas(
       chaveAcesso: { not: null },
       entradaFiscalId: null,
       status: "LISTADO",
-      ...(cfg.processarDesde ? { dataEmissao: { gte: cfg.processarDesde } } : {})
+      ...(cfg.processarDesde ? { dataEmissao: { gte: cfg.processarDesde } } : {}),
+      ...(ignorar.size ? { id: { notIn: Array.from(ignorar) } } : {})
     },
     orderBy: { dataEmissao: "asc" },
     take: LIMITE_NOTAS_POR_CICLO,
     select: { id: true, chaveAcesso: true, emitenteNome: true, valorNfe: true }
   });
+  return documentos;
+}
+
+/**
+ * Modo "só observar": monta cada nota exatamente como o lançamento faria (vínculo, finalidade,
+ * CFOP de entrada), decide, e DESFAZ tudo. Fica só a atividade OBSERVADO dizendo o que faria e
+ * o retrato de cada item, para o cliente conferir antes de deixar o agente lançar.
+ */
+async function observarEntradaNotas(scope: TenantScope, cfg: ConfigRotina): Promise<ResultadoCiclo> {
+  const resultado: ResultadoCiclo = { observacao: true, importadas: 0, lancadas: 0, pendencias: 0, erros: 0, pendenciasFechadas: 0, novas: [] };
+  const documentos = await documentosParaOCiclo(scope, cfg);
+
+  for (const doc of documentos) {
+    const analise = await analisarNfeDistribuidaSemGravar(scope, doc.id, async (tx, entradaFiscalId) => {
+      const entrada = await carregarEntradaParaAvaliar(scope, entradaFiscalId, tx);
+      if (!entrada) return null;
+      return {
+        rotulo: rotuloNota(entrada),
+        total: Number(entrada.totalNota),
+        parcelas: entrada.parcelas.length,
+        avaliacao: avaliarEntrada(entrada, cfg.valorMaximoAuto),
+        itens: retratoItens(entrada)
+      };
+    });
+    if (analise.situacao === "SEM_XML" || analise.situacao === "JA_IMPORTADA") continue;
+
+    const valorDoc = doc.valorNfe != null ? Number(doc.valorNfe) : undefined;
+    if (analise.situacao === "ERRO" || !analise.resultado) {
+      resultado.erros++;
+      const titulo = `Não conseguiria importar a NF-e de ${doc.emitenteNome ?? "fornecedor"}`;
+      const nova = await registrarAtividade(scope, {
+        rotina: ROTINA_ENTRADA_NOTAS,
+        tipo: "OBSERVADO",
+        chave: `OBSERVADO:DFE:${doc.id}`,
+        titulo,
+        mensagem: analise.situacao === "ERRO" ? analise.mensagem : "Entrada não encontrada na análise.",
+        entidade: "DistribuicaoNfeDocumento",
+        entidadeId: doc.id,
+        link: "/erp/entradas-fiscais",
+        valor: valorDoc,
+        detalhes: { documentoId: doc.id, decisao: "ERRO" }
+      });
+      if (nova) resultado.novas.push({ tipo: "ERRO", titulo });
+      continue;
+    }
+
+    const { rotulo, total, parcelas, avaliacao, itens } = analise.resultado;
+    resultado.importadas++;
+    const lancaria = avaliacao.pode;
+    if (lancaria) resultado.lancadas++;
+    else resultado.pendencias++;
+    const titulo = lancaria ? `Lançaria a ${rotulo}` : `Deixaria a ${rotulo} para conferência`;
+    const comEstoque = itens.filter((i) => i.movimentaEstoque).length;
+    const mensagem = lancaria
+      ? `${itens.length} ${itens.length === 1 ? "item" : "itens"}, ${moeda(total)}: ` +
+        `${comEstoque ? `entraria no estoque (${comEstoque} ${comEstoque === 1 ? "item" : "itens"})` : "sem movimento de estoque"} e ` +
+        `${parcelas} ${parcelas === 1 ? "conta a pagar" : "contas a pagar"} pelas duplicatas do XML. Nada foi gravado.`
+      : `Não lançaria (${moeda(total)}): ${avaliacao.motivos[0]}${avaliacao.motivos.length > 1 ? ` (+${avaliacao.motivos.length - 1})` : ""} Nada foi gravado.`;
+    const nova = await registrarAtividade(scope, {
+      rotina: ROTINA_ENTRADA_NOTAS,
+      tipo: "OBSERVADO",
+      chave: `OBSERVADO:DFE:${doc.id}`,
+      titulo,
+      mensagem,
+      entidade: "DistribuicaoNfeDocumento",
+      entidadeId: doc.id,
+      link: "/erp/entradas-fiscais",
+      valor: total,
+      detalhes: JSON.parse(
+        JSON.stringify({ documentoId: doc.id, decisao: lancaria ? "LANCARIA" : "PENDENCIA", motivos: avaliacao.pode ? [] : avaliacao.motivos, itens })
+      ) as Prisma.InputJsonValue
+    });
+    if (nova) resultado.novas.push({ tipo: lancaria ? "LANCARIA" : "PENDENCIA", titulo });
+  }
+  return resultado;
+}
+
+export async function executarRotinaEntradaNotas(
+  scope: TenantScope,
+  cfg: ConfigRotina
+): Promise<ResultadoCiclo> {
+  if (cfg.somenteObservar) return observarEntradaNotas(scope, cfg);
+  const resultado: ResultadoCiclo = { observacao: false, importadas: 0, lancadas: 0, pendencias: 0, erros: 0, pendenciasFechadas: 0, novas: [] };
+  resultado.pendenciasFechadas = await fecharPendenciasResolvidas(scope);
+
+  // NF-e já baixadas pela distribuição e ainda sem entrada (o XML completo é conferido na
+  // importação; resumo sem procNFe é pulado). Só LISTADO:
+  // um documento que falhou (ERRO) não é retentado em loop — vira uma atividade de erro e a pessoa
+  // reimporta pela tela de distribuição.
+  const documentos = await documentosParaOCiclo(scope, cfg);
 
   for (const doc of documentos) {
     // Cada documento é importado pelo agente UMA vez. Se alguém excluiu a entrada depois (a
     // exclusão devolve o documento para "Notas recebidas"), a decisão passou a ser da pessoa:
     // o agente não reimporta em loop.
     const jaTratado = await prisma.agenteOperadorAtividade.findFirst({
-      where: { tenantId: scope.tenantId, empresaId: scope.empresaId, rotina: ROTINA_ENTRADA_NOTAS, detalhes: { path: ["documentoId"], equals: doc.id } },
+      where: {
+        tenantId: scope.tenantId,
+        empresaId: scope.empresaId,
+        rotina: ROTINA_ENTRADA_NOTAS,
+        tipo: { not: "OBSERVADO" },
+        detalhes: { path: ["documentoId"], equals: doc.id }
+      },
       select: { id: true }
     });
     if (jaTratado) continue;
@@ -446,19 +618,7 @@ export async function executarRotinaEntradaNotas(
     const total = Number(entrada.totalNota);
     const link = `/erp/entradas-fiscais/nova?id=${entrada.id}`;
 
-    const avaliacao = avaliarEntradaParaLancamento(
-      {
-        status: entrada.status,
-        totalNota: total,
-        itens: entrada.itens.map((i) => ({
-          ...i,
-          quantidade: Number(i.quantidade),
-          confiancaVinculo: i.confiancaVinculo != null ? Number(i.confiancaVinculo) : null
-        })),
-        parcelas: entrada.parcelas.map((p) => ({ valor: Number(p.valor), vencimento: p.vencimento }))
-      },
-      { valorMaximo: cfg.valorMaximoAuto }
-    );
+    const avaliacao = avaliarEntrada(entrada, cfg.valorMaximoAuto);
 
     if (!avaliacao.pode) {
       resultado.pendencias++;
@@ -534,6 +694,12 @@ export async function executarRotinaEntradaNotas(
 
 export function resumoCiclo(r: ResultadoCiclo): string {
   const partes: string[] = [];
+  if (r.observacao) {
+    if (r.lancadas) partes.push(`lançaria ${r.lancadas} ${r.lancadas === 1 ? "nota" : "notas"}`);
+    if (r.pendencias) partes.push(`deixaria ${r.pendencias} para conferir`);
+    if (r.erros) partes.push(`${r.erros} com erro`);
+    return `só observando: ${partes.length ? partes.join(", ") : "nada novo"}`;
+  }
   if (r.lancadas) partes.push(`${r.lancadas} ${r.lancadas === 1 ? "nota lançada" : "notas lançadas"}`);
   if (r.pendencias) partes.push(`${r.pendencias} para conferir`);
   if (r.erros) partes.push(`${r.erros} com erro`);
@@ -554,7 +720,7 @@ async function comunicar(scope: TenantScope, telefone: string | null, r: Resulta
   if (telefone) {
     const linhas = [
       `🤖 *Agente operador* — ${resumo}`,
-      ...r.novas.slice(0, 10).map((n) => `${n.tipo === "EXECUTADO" ? "✅" : n.tipo === "ERRO" ? "⚠️" : "📝"} ${n.titulo}`),
+      ...r.novas.slice(0, 10).map((n) => `${n.tipo === "EXECUTADO" ? "✅" : n.tipo === "LANCARIA" ? "👀" : n.tipo === "ERRO" ? "⚠️" : "📝"} ${n.titulo}`),
       r.novas.length > 10 ? `… e mais ${r.novas.length - 10}.` : "",
       "Detalhes e desfazer: ERP → Agente operador."
     ].filter(Boolean);
@@ -580,14 +746,15 @@ export async function executarCicloEmpresa(scope: TenantScope): Promise<Resultad
   });
   const escopo: TenantScope = { tenantId: scope.tenantId, empresaId: scope.empresaId, ambiente: fiscal?.ambiente ?? "HOMOLOGACAO" };
 
-  const vazio: ResultadoCiclo = { importadas: 0, lancadas: 0, pendencias: 0, erros: 0, pendenciasFechadas: 0, novas: [] };
+  const vazio: ResultadoCiclo = { observacao: cfg.somenteObservar, importadas: 0, lancadas: 0, pendencias: 0, erros: 0, pendenciasFechadas: 0, novas: [] };
   let resultado = vazio;
   let falha: string | null = null;
   try {
     if (cfg.entradaNotas) {
       resultado = await executarRotinaEntradaNotas(escopo, {
         valorMaximoAuto: cfg.valorMaximoAuto != null ? Number(cfg.valorMaximoAuto) : null,
-        processarDesde: cfg.processarDesde
+        processarDesde: cfg.processarDesde,
+        somenteObservar: cfg.somenteObservar
       });
     }
   } catch (error) {
