@@ -73,6 +73,13 @@ e lançar** (informando o preço de venda dos produtos novos, já sugerido pela 
 também o modo opcional **só observar**, que analisa as notas sem gravar nada. Teste: `npm run test:agente-operador`; simulação com notas
 fictícias: `npm run simular:agente-operador`. Detalhes em `STATUS.md` (2026-12-08, "Agente operador").
 
+## Contratos e licitações
+
+`/erp/contratos` (Financeiro & Fiscal): cadastro dos contratos ganhos em licitação ou firmados com
+clientes, com vigência, valor global, aditivos (prazo/valor) e empenhos. As notas emitidas são
+vinculadas ao contrato (o sistema sugere as do mesmo órgão/CNPJ) e a tela mostra faturado, saldo a
+faturar, saldo de empenho, recebido e os contratos vencendo. Teste: `npm run test:contratos`.
+
 ## WhatsApp comercial próprio
 
 O painel `/admin/agente-comercial` pode conectar um número exclusivo pela Evolution API

@@ -391,7 +391,7 @@ model Tenant {
   configEmail              ConfiguracaoEmail[]
   criadoEm                 DateTime                 @default(now())
   atualizadoEm             DateTime                 @updatedAt
-  oauthTokens  OAuthToken[]
+  oauthTokens              OAuthToken[]
 }
 
 model Empresa {
@@ -511,10 +511,10 @@ model Empresa {
   extratosOfx               ExtratoOfxImportacao[]
   linhasExtratoOfx          ExtratoOfxLinha[]
   recibosPagamento          ReciboPagamento[]
+  oauthTokens               OAuthToken[]
 
   @@unique([tenantId, cnpj])
   @@index([tenantId])
-  oauthTokens  OAuthToken[]
 }
 
 // Tipo de negócio da empresa (cliente do ERP). Define o modo de PDV recomendado e quais
@@ -641,25 +641,25 @@ model PlataformaProvedorFiscal {
 /// Planos comerciais do SaaS, EDITÁVEIS pelo dono em /admin/planos (nada de preço hardcoded).
 /// O `codigo` casa com Tenant.plano; o limite de notas é aplicado na emissão fiscal.
 model PlataformaPlano {
-  codigo         String   @id
-  nome           String
-  descricao      String?
-  precoMensal    Decimal  @default(0) @db.Decimal(10, 2)
+  codigo           String    @id
+  nome             String
+  descricao        String?
+  precoMensal      Decimal   @default(0) @db.Decimal(10, 2)
   /// Preço promocional: quando preenchido (e dentro da validade), é o valor COBRADO, e o
   /// `precoMensal` vira o "de" riscado nas páginas de venda.
-  precoPromocional Decimal? @db.Decimal(10, 2)
+  precoPromocional Decimal?  @db.Decimal(10, 2)
   /// Rótulo da promoção ("Promoção de lançamento"), exibido junto do preço.
   promocaoRotulo   String?
   /// Fim da promoção. Vazio = sem prazo; vencida, volta a valer o preço cheio.
   promocaoAte      DateTime?
   /// Notas fiscais (emissões aceitas na SEFAZ/SEFIN) por mês. null = ilimitado.
-  limiteNotasMes Int?
+  limiteNotasMes   Int?
   /// Interações de IA por mês (mensagens processadas pelo agente, incl. foto de cupom).
   /// null = ilimitado; 0 = IA desligada no plano. Fluxos de botão NÃO contam.
-  franquiaIaMes  Int?
-  trialDias      Int      @default(7)
-  ativo          Boolean  @default(true)
-  atualizadoEm   DateTime @updatedAt
+  franquiaIaMes    Int?
+  trialDias        Int       @default(7)
+  ativo            Boolean   @default(true)
+  atualizadoEm     DateTime  @updatedAt
 }
 
 /// Contador mensal de INTERAÇÕES DE IA por tenant (franquia do plano). Competência "YYYY-MM".
@@ -867,8 +867,69 @@ model ObraContrato {
   criadoEm     DateTime             @default(now())
   atualizadoEm DateTime             @updatedAt
 
+  // --- Controle do contrato (licitação / contratos com órgãos públicos e clientes) ---
+  /// Objeto do contrato: OBRA | SERVICO | FORNECIMENTO. A modalidade da empreitada só vale para OBRA.
+  tipoObjeto          String            @default("OBRA")
+  clienteId           String?
+  cliente             Cliente?          @relation(fields: [clienteId], references: [id])
+  /// Modalidade da licitação: PREGAO_ELETRONICO | PREGAO_PRESENCIAL | CONCORRENCIA | TOMADA_PRECOS |
+  /// CONVITE | DISPENSA | INEXIGIBILIDADE | ADESAO_ATA | CHAMAMENTO | OUTRA.
+  modalidadeLicitacao String?
+  numeroLicitacao     String?
+  numeroProcesso      String?
+  /// Valor global ORIGINAL do contrato; aditivos de valor somam/subtraem a partir dele.
+  valorGlobal         Decimal?          @db.Decimal(14, 2)
+  dataAssinatura      DateTime?
+  vigenciaInicio      DateTime?
+  /// Fim da vigência ORIGINAL; aditivo de prazo com novaVigenciaFim prorroga.
+  vigenciaFim         DateTime?
+  /// Gestor/fiscal do contrato no órgão (nome/contato), para cobrar medição e atesto.
+  gestorContrato      String?
+  /// Com quantos dias de antecedência o contrato aparece como "vencendo".
+  avisoDiasAntes      Int               @default(60)
+  aditivos            ContratoAditivo[]
+  empenhos            ContratoEmpenho[]
+
   @@unique([tenantId, empresaId, numero])
   @@index([tenantId, empresaId, ativo])
+  @@index([tenantId, empresaId, vigenciaFim])
+}
+
+/// Termo aditivo / apostilamento de um contrato (ObraContrato). `valor` positivo = acréscimo,
+/// negativo = supressão; `novaVigenciaFim` prorroga o prazo.
+model ContratoAditivo {
+  id              String       @id @default(cuid())
+  tenantId        String
+  empresaId       String
+  contratoId      String
+  contrato        ObraContrato @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  numero          String
+  /// PRAZO | VALOR | PRAZO_VALOR | SUPRESSAO | REAJUSTE | APOSTILAMENTO | OUTRO
+  tipo            String
+  dataAssinatura  DateTime
+  valor           Decimal      @default(0) @db.Decimal(14, 2)
+  novaVigenciaFim DateTime?
+  descricao       String?
+  criadoEm        DateTime     @default(now())
+
+  @@index([tenantId, empresaId, contratoId])
+}
+
+/// Nota de empenho emitida pelo órgão para o contrato (autoriza a despesa; o faturamento não deve
+/// passar do empenhado). Anulação parcial entra como valor negativo.
+model ContratoEmpenho {
+  id         String       @id @default(cuid())
+  tenantId   String
+  empresaId  String
+  contratoId String
+  contrato   ObraContrato @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  numero     String
+  data       DateTime
+  valor      Decimal      @db.Decimal(14, 2)
+  descricao  String?
+  criadoEm   DateTime     @default(now())
+
+  @@index([tenantId, empresaId, contratoId])
 }
 
 /// Configuração única (global) da plataforma. Hoje guarda qual provedor de emissão está ativo.
@@ -1358,6 +1419,7 @@ model Cliente {
   ordensServico            OrdemServico[]
   contasReceber            ContaReceber[]
   notasFiscais             NotaFiscal[]
+  contratos                ObraContrato[]
   criadoEm                 DateTime          @default(now())
   atualizadoEm             DateTime          @updatedAt
 
@@ -2956,62 +3018,62 @@ enum StatusSpedArquivo {
 // (0000.IND_ATIV), dados do contador (registro 0100) e parâmetros do E116 (código de receita
 // e dia de vencimento do ICMS, que variam por UF).
 model SpedConfiguracao {
-  id                          String   @id @default(cuid())
-  tenantId                    String
-  empresaId                   String   @unique
-  empresa                     Empresa  @relation(fields: [empresaId], references: [id])
+  id                           String   @id @default(cuid())
+  tenantId                     String
+  empresaId                    String   @unique
+  empresa                      Empresa  @relation(fields: [empresaId], references: [id])
   // IND_PERFIL do registro 0000: A, B ou C (definido pela SEFAZ da UF da empresa).
-  perfilArquivo               String   @default("B")
+  perfilArquivo                String   @default("B")
   // IND_ATIV do registro 0000: 0 = industrial/equiparado a industrial, 1 = outros.
-  indAtividade                String   @default("1")
+  indAtividade                 String   @default("1")
   // Contador responsável (registro 0100 — obrigatório no arquivo).
-  contadorNome                String?
-  contadorCpf                 String?
-  contadorCrc                 String?
-  contadorCnpj                String?
-  contadorCep                 String?
-  contadorEndereco            String?
-  contadorNumero              String?
-  contadorComplemento         String?
-  contadorBairro              String?
-  contadorTelefone            String?
-  contadorEmail               String?
-  contadorCodigoMunicipioIbge String?
+  contadorNome                 String?
+  contadorCpf                  String?
+  contadorCrc                  String?
+  contadorCnpj                 String?
+  contadorCep                  String?
+  contadorEndereco             String?
+  contadorNumero               String?
+  contadorComplemento          String?
+  contadorBairro               String?
+  contadorTelefone             String?
+  contadorEmail                String?
+  contadorCodigoMunicipioIbge  String?
   // E116 (obrigação do ICMS a recolher): código de receita estadual e dia de vencimento.
-  codigoReceitaIcms           String?
-  diaVencimentoIcms           Int      @default(10)
+  codigoReceitaIcms            String?
+  diaVencimentoIcms            Int      @default(10)
   // CIAP (bloco G): código de ajuste E111 da tabela 5.1.1 da UF para a apropriação mensal
   // do crédito do ativo (ex.: estrutura UF02xxxx). Sem ele, o bloco G é gerado e o crédito
   // fica de fora da apuração, com aviso.
-  codAjusteCreditoCiap        String?
+  codAjusteCreditoCiap         String?
   // Bloco K restrito ao saldo de estoque (K010 modo 2 + K100 + K200 a partir do EstoqueSaldo).
-  gerarBlocoK                 Boolean  @default(false)
+  gerarBlocoK                  Boolean  @default(false)
   // ICMS Antecipação Parcial (compras interestaduais p/ revenda — ex.: BA, Lei 7.014/96).
   // Quando ativa, o gerador calcula (alíq. interna − interestadual) × base e escritura:
   // E111 débito especial + E111 crédito (regime conta-corrente) + E116 da guia.
-  antecipacaoParcialAtiva     Boolean  @default(false)
-  codAjusteDebitoAntecipacao  String? // BA: BA050004
-  codAjusteCreditoAntecipacao String? // BA: BA020002
-  codigoReceitaAntecipacao    String? // BA: 2175 (DAE)
-  diaVencimentoAntecipacao    Int      @default(25)
+  antecipacaoParcialAtiva      Boolean  @default(false)
+  codAjusteDebitoAntecipacao   String? // BA: BA050004
+  codAjusteCreditoAntecipacao  String? // BA: BA020002
+  codigoReceitaAntecipacao     String? // BA: 2175 (DAE)
+  diaVencimentoAntecipacao     Int      @default(25)
   // Crédito presumido de ICMS por NCM (ex.: BA, Decreto 23.481/2025 — produtos de informática
   // do Anexo Unico, 61,11% nas saidas internas). Quando ativo, o gerador escritura E111 do
   // credito presumido e E111 do estorno dos creditos das entradas dos mesmos produtos, no
   // mesmo percentual. O percentual, os NCM e os codigos de ajuste sao sempre do cadastro:
   // nada de UF ou decreto fixado em codigo.
-  creditoPresumidoAtivo       Boolean  @default(false)
-  creditoPresumidoPercentual  Decimal  @default(0) @db.Decimal(8, 4)
+  creditoPresumidoAtivo        Boolean  @default(false)
+  creditoPresumidoPercentual   Decimal  @default(0) @db.Decimal(8, 4)
   // Codigos da tabela 5.1.1 da UF: credito presumido (E110 campo 08) e estorno (campo 05).
-  creditoPresumidoCodAjuste   String?
-  creditoPresumidoCodEstorno  String?
+  creditoPresumidoCodAjuste    String?
+  creditoPresumidoCodEstorno   String?
   // Codigo da tabela 5.2 da UF para declarar a operacao incentivada no E115 (opcional).
   creditoPresumidoCodIncentivo String?
   // NCM contemplados. Aceita o codigo completo ou o prefixo da posicao.
-  creditoPresumidoNcms        String[] @default([])
+  creditoPresumidoNcms         String[] @default([])
   // CFOP de saida alcancados. Vazio = todas as saidas internas (5xxx) com ICMS debitado.
-  creditoPresumidoCfops       String[] @default([])
-  criadoEm                    DateTime @default(now())
-  atualizadoEm                DateTime @updatedAt
+  creditoPresumidoCfops        String[] @default([])
+  criadoEm                     DateTime @default(now())
+  atualizadoEm                 DateTime @updatedAt
 
   @@index([tenantId, empresaId])
 }
@@ -3680,33 +3742,33 @@ model ChaveApiAgente {
 /// (RFC 7591). Global da plataforma: não pertence a tenant — o vínculo com empresa/usuário
 /// nasce só quando um usuário autoriza (OAuthToken).
 model OAuthCliente {
-  id            String       @id @default(cuid())
+  id           String        @id @default(cuid())
   /// client_id público entregue ao cliente.
-  clientId      String       @unique
+  clientId     String        @unique
   /// Hash do client_secret (null = cliente público, só PKCE).
-  secretHash    String?
-  nome          String
-  redirectUris  String[]
-  criadoEm      DateTime     @default(now())
-  codigos       OAuthCodigo[]
-  tokens        OAuthToken[]
+  secretHash   String?
+  nome         String
+  redirectUris String[]
+  criadoEm     DateTime      @default(now())
+  codigos      OAuthCodigo[]
+  tokens       OAuthToken[]
 }
 
 /// Código de autorização (uso único, 10 min), amarrado a PKCE S256 e ao redirect_uri.
 model OAuthCodigo {
-  id             String       @id @default(cuid())
-  codigoHash     String       @unique
-  clienteId      String
-  cliente        OAuthCliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
-  tenantId       String
-  empresaId      String
-  usuarioId      String
-  redirectUri    String
-  codeChallenge  String
-  recurso        String?
-  expiraEm       DateTime
-  usadoEm        DateTime?
-  criadoEm       DateTime     @default(now())
+  id            String       @id @default(cuid())
+  codigoHash    String       @unique
+  clienteId     String
+  cliente       OAuthCliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  tenantId      String
+  empresaId     String
+  usuarioId     String
+  redirectUri   String
+  codeChallenge String
+  recurso       String?
+  expiraEm      DateTime
+  usadoEm       DateTime?
+  criadoEm      DateTime     @default(now())
 
   @@index([tenantId, empresaId])
 }
@@ -3714,23 +3776,23 @@ model OAuthCodigo {
 /// Autorização concedida por um usuário a um cliente OAuth numa empresa. Guarda o par
 /// access/refresh vigente (só hashes); o refresh é rotativo. Revogar = revogadoEm.
 model OAuthToken {
-  id               String       @id @default(cuid())
-  clienteId        String
-  cliente          OAuthCliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
-  tenantId         String
-  empresaId        String
-  usuarioId        String
-  tenant           Tenant       @relation(fields: [tenantId], references: [id])
-  empresa          Empresa      @relation(fields: [empresaId], references: [id])
-  usuario          Usuario      @relation(fields: [usuarioId], references: [id])
-  accessHash       String       @unique
-  accessExpiraEm   DateTime
-  refreshHash      String       @unique
-  refreshExpiraEm  DateTime
-  revogadoEm       DateTime?
-  ultimoUsoEm      DateTime?
-  criadoEm         DateTime     @default(now())
-  atualizadoEm     DateTime     @updatedAt
+  id              String       @id @default(cuid())
+  clienteId       String
+  cliente         OAuthCliente @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  tenantId        String
+  empresaId       String
+  usuarioId       String
+  tenant          Tenant       @relation(fields: [tenantId], references: [id])
+  empresa         Empresa      @relation(fields: [empresaId], references: [id])
+  usuario         Usuario      @relation(fields: [usuarioId], references: [id])
+  accessHash      String       @unique
+  accessExpiraEm  DateTime
+  refreshHash     String       @unique
+  refreshExpiraEm DateTime
+  revogadoEm      DateTime?
+  ultimoUsoEm     DateTime?
+  criadoEm        DateTime     @default(now())
+  atualizadoEm    DateTime     @updatedAt
 
   @@index([tenantId, empresaId])
   @@index([usuarioId])
@@ -4041,30 +4103,30 @@ model LancamentoFaturaCartao {
 /// Agente operador: rotinas que o sistema executa sozinho (comunicando, não pedindo) por empresa.
 /// Uma linha por empresa; desligado até alguém ativar em Configurações → Agente operador.
 model AgenteOperadorConfig {
-  id                String    @id @default(cuid())
-  tenantId          String
-  empresaId         String    @unique
-  ativo             Boolean   @default(false)
+  id               String    @id @default(cuid())
+  tenantId         String
+  empresaId        String    @unique
+  ativo            Boolean   @default(false)
   /// Rotina "Entrada de notas": importa NF-e recebidas (distribuição DF-e) e lança as de alta confiança.
-  entradaNotas      Boolean   @default(true)
+  entradaNotas     Boolean   @default(true)
   /// Modo "só observar" (opcional): analisa as notas e registra o que FARIA (lançar ou deixar para
   /// conferir, com vínculo, finalidade e CFOP de cada item), sem gravar nada.
-  somenteObservar   Boolean   @default(false)
+  somenteObservar  Boolean   @default(false)
   /// Data de entrada (C100.DT_E_S, competência no SPED) das notas que o agente importa:
   /// "EMISSAO" = data de emissão da NF-e (nota de novembro lançada em dezembro fica em novembro);
   /// "LANCAMENTO" = dia em que o agente importou.
-  dataEntrada       String    @default("EMISSAO")
+  dataEntrada      String    @default("EMISSAO")
   /// Teto por nota para lançar sozinho; acima disso vira pendência. Nulo = sem teto.
-  valorMaximoAuto   Decimal?  @db.Decimal(14, 2)
+  valorMaximoAuto  Decimal?  @db.Decimal(14, 2)
   /// Só considera NF-e emitidas a partir desta data (evita lançar histórico antigo ao ativar).
-  processarDesde    DateTime?
+  processarDesde   DateTime?
   /// Telefone (com DDI/DDD) que recebe o resumo por WhatsApp; vazio = só painel.
-  whatsappTelefone  String?
-  ultimaExecucaoEm  DateTime?
-  ultimoResultado   String?
-  atualizadoPorId   String?
-  criadoEm          DateTime  @default(now())
-  atualizadoEm      DateTime  @updatedAt
+  whatsappTelefone String?
+  ultimaExecucaoEm DateTime?
+  ultimoResultado  String?
+  atualizadoPorId  String?
+  criadoEm         DateTime  @default(now())
+  atualizadoEm     DateTime  @updatedAt
 
   @@index([tenantId])
 }

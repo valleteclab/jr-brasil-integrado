@@ -270,6 +270,36 @@ export const ERP_CATALOGO: ErpOperacaoCatalogo[] = [
     carregar: () => import("@/app/api/erp/configuracoes/whatsapp/zernio/route") as unknown as Promise<RouteModule>
   },
   {
+    rota: "/api/erp/contratos/[id]/aditivos",
+    metodos: {"POST":{"descricao":"Registra termo aditivo no contrato: numero, tipo (PRAZO | VALOR | PRAZO_VALOR | SUPRESSAO | REAJUSTE | APOSTILAMENTO | OUTRO), dataAssinatura (AAAA-MM-DD), valor (acréscimo; supressão vira negativo), novaVigenciaFim (obrigatória em aditivo de prazo), descricao.","chama":["adicionarAditivo"],"modulo":"fiscal"}},
+    carregar: () => import("@/app/api/erp/contratos/[id]/aditivos/route") as unknown as Promise<RouteModule>
+  },
+  {
+    rota: "/api/erp/contratos/[id]/empenhos",
+    metodos: {"POST":{"descricao":"Registra nota de empenho do órgão no contrato: numero (ex.: 2026NE000123), data (AAAA-MM-DD), valor (anulação de empenho = valor negativo), descricao.","chama":["adicionarEmpenho"],"modulo":"fiscal"}},
+    carregar: () => import("@/app/api/erp/contratos/[id]/empenhos/route") as unknown as Promise<RouteModule>
+  },
+  {
+    rota: "/api/erp/contratos/[id]/itens/[itemId]",
+    metodos: {"DELETE":{"descricao":"Exclui um aditivo (?tipo=aditivo) ou empenho (?tipo=empenho) lançado por engano no contrato.","chama":["excluirItemContrato"],"modulo":"fiscal","query":["tipo"]}},
+    carregar: () => import("@/app/api/erp/contratos/[id]/itens/[itemId]/route") as unknown as Promise<RouteModule>
+  },
+  {
+    rota: "/api/erp/contratos/[id]/notas",
+    metodos: {"POST":{"descricao":"Vincula notas fiscais emitidas (NF-e/NFS-e) ao contrato: { notaIds: string[], vincular: true }. Com vincular=false desvincula. As notas vinculadas contam como faturado do contrato (e, se for obra, definem a modalidade da empreitada na apuração do Lucro Presumido).","chama":["vincularNotasContrato"],"modulo":"fiscal","corpo":[{"nome":"notaIds","tipo":"unknown","opcional":true},{"nome":"vincular","tipo":"unknown","opcional":true}]}},
+    carregar: () => import("@/app/api/erp/contratos/[id]/notas/route") as unknown as Promise<RouteModule>
+  },
+  {
+    rota: "/api/erp/contratos/[id]",
+    metodos: {"GET":{"descricao":"Detalhe do contrato: indicadores (saldo, empenhado, faturado, recebido, vencimento), aditivos, empenhos, todas as notas vinculadas (com valor recebido de cada uma) e \"sugestoes\": notas autorizadas do mesmo cliente/CNPJ ainda sem contrato, para vincular. Somente leitura.","chama":["detalheContrato"],"modulo":"fiscal"},"PUT":{"descricao":"Atualiza o contrato (mesmos campos do cadastro; envie o cadastro completo). ativo=false encerra o contrato (sai dos alertas de vencimento).","chama":["salvarContrato"],"modulo":"fiscal","corpo":[{"nome":"id","tipo":"unknown","opcional":true},{"nome":"numero","tipo":"unknown","opcional":true},{"nome":"descricao","tipo":"unknown","opcional":true},{"nome":"tipoObjeto","tipo":"unknown","opcional":true},{"nome":"clienteId","tipo":"unknown","opcional":true},{"nome":"contratante","tipo":"unknown","opcional":true},{"nome":"documento","tipo":"unknown","opcional":true},{"nome":"modalidade","tipo":"unknown","opcional":true},{"nome":"modalidadeLicitacao","tipo":"unknown","opcional":true},{"nome":"numeroLicitacao","tipo":"unknown","opcional":true},{"nome":"numeroProcesso","tipo":"unknown","opcional":true},{"nome":"valorGlobal","tipo":"unknown","opcional":true},{"nome":"dataAssinatura","tipo":"unknown","opcional":true},{"nome":"vigenciaInicio","tipo":"unknown","opcional":true},{"nome":"vigenciaFim","tipo":"unknown","opcional":true},{"nome":"gestorContrato","tipo":"unknown","opcional":true},{"nome":"avisoDiasAntes","tipo":"unknown","opcional":true},{"nome":"observacoes","tipo":"unknown","opcional":true},{"nome":"ativo","tipo":"unknown","opcional":true}],"corpoTipo":"SalvarContratoInput"}},
+    carregar: () => import("@/app/api/erp/contratos/[id]/route") as unknown as Promise<RouteModule>
+  },
+  {
+    rota: "/api/erp/contratos",
+    metodos: {"GET":{"descricao":"Lista os contratos da empresa (licitações/órgãos e contratos de obra) com valor atualizado pelos aditivos, empenhado, faturado (notas autorizadas vinculadas), recebido, saldos, % executado, vigência atual, dias para vencer, situação (VIGENTE, VENCENDO, VENCIDO, ENCERRADO, SEM_VIGENCIA) e alertas. Vencidos e vencendo vêm primeiro. Somente leitura.","chama":["listarContratos"],"modulo":"fiscal"},"POST":{"descricao":"Cadastra um contrato. Campos: numero (obrigatório, único na empresa), descricao (objeto), tipoObjeto (OBRA | SERVICO | FORNECIMENTO), clienteId (órgão contratante cadastrado como cliente) ou contratante + documento (CNPJ), modalidade (empreitada: TOTAL | PARCIAL | ADMINISTRACAO, só obra), modalidadeLicitacao (PREGAO_ELETRONICO, PREGAO_PRESENCIAL, CONCORRENCIA, TOMADA_PRECOS, CONVITE, DISPENSA, INEXIGIBILIDADE, ADESAO_ATA, CHAMAMENTO, OUTRA), numeroLicitacao, numeroProcesso, valorGlobal, dataAssinatura, vigenciaInicio, vigenciaFim (AAAA-MM-DD), gestorContrato, avisoDiasAntes (padrão 60), obser…","chama":["salvarContrato"],"modulo":"fiscal","corpo":[{"nome":"id","tipo":"unknown","opcional":true},{"nome":"numero","tipo":"unknown","opcional":true},{"nome":"descricao","tipo":"unknown","opcional":true},{"nome":"tipoObjeto","tipo":"unknown","opcional":true},{"nome":"clienteId","tipo":"unknown","opcional":true},{"nome":"contratante","tipo":"unknown","opcional":true},{"nome":"documento","tipo":"unknown","opcional":true},{"nome":"modalidade","tipo":"unknown","opcional":true},{"nome":"modalidadeLicitacao","tipo":"unknown","opcional":true},{"nome":"numeroLicitacao","tipo":"unknown","opcional":true},{"nome":"numeroProcesso","tipo":"unknown","opcional":true},{"nome":"valorGlobal","tipo":"unknown","opcional":true},{"nome":"dataAssinatura","tipo":"unknown","opcional":true},{"nome":"vigenciaInicio","tipo":"unknown","opcional":true},{"nome":"vigenciaFim","tipo":"unknown","opcional":true},{"nome":"gestorContrato","tipo":"unknown","opcional":true},{"nome":"avisoDiasAntes","tipo":"unknown","opcional":true},{"nome":"observacoes","tipo":"unknown","opcional":true},{"nome":"ativo","tipo":"unknown","opcional":true}],"corpoTipo":"SalvarContratoInput"}},
+    carregar: () => import("@/app/api/erp/contratos/route") as unknown as Promise<RouteModule>
+  },
+  {
     rota: "/api/erp/creditos/consultar",
     metodos: {"POST":{"descricao":"Consulta de crédito (DEBITA a carteira). Body: { documento, clienteId?, forcar? }.","chama":["consultarCredito"],"modulo":"financeiro","corpo":[{"nome":"documento","tipo":"string"},{"nome":"clienteId","tipo":"string | null | undefined","opcional":true},{"nome":"forcar","tipo":"boolean | undefined","opcional":true}]}},
     carregar: () => import("@/app/api/erp/creditos/consultar/route") as unknown as Promise<RouteModule>

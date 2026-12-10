@@ -34,6 +34,7 @@ export const HREF_FLAG: Record<string, TenantFeatureKey> = {
   "/erp/orcamentos": "orcamentoHabilitado",
   "/erp/financeiro": "financeiroHabilitado",
   "/erp/fiscal": "fiscalHabilitado",
+  "/erp/contratos": "fiscalHabilitado",
   "/erp/gastos": "gastosHabilitado",
   "/erp/configuracoes/cosmos": "cosmosHabilitado",
   "/erp/configuracoes/ia": "iaHabilitada",

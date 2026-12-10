@@ -90,6 +90,7 @@ const groups: ErpNavGroup[] = [
       { label: "Despesas duplicadas", href: "/erp/financeiro/duplicidades", icon: "⧉" },
       { label: "NF-e emitidas", href: "/erp/fiscal", icon: "🧾" },
       { label: "NFS-e (Nacional)", href: "/erp/nfse-recebidas", icon: "📑" },
+      { label: "Contratos / licitações", href: "/erp/contratos", icon: "📜", modulo: "fiscal" },
       { label: "Lucro Presumido / Real", href: "/erp/fiscal/presumido", icon: "📐" },
       { label: "SPED Fiscal", href: "/erp/sped-fiscal", icon: "🗂" },
       { label: "MDF-e (transporte)", href: "/erp/mdfe", icon: "🚛" },
