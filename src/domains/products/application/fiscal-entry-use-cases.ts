@@ -19,6 +19,7 @@ import { sugerirCategoriasEntrada } from "./ai-enrichment-use-cases";
 import { criarGeradorSkuAutomatico } from "./product-use-cases";
 import { mesmaPosicaoNcm, sugestaoVinculoPlausivel } from "./vinculo-divergente";
 import { depositoDaEntrada, transferirEstoqueDoItem } from "./estoque-ajuste";
+import { lancarCompraNoCartao } from "@/domains/finance/application/fatura-cartao-use-cases";
 
 const FISCAL_TRANSACTION_OPTIONS = {
   maxWait: 10000,
@@ -1419,6 +1420,20 @@ export async function processFiscalEntry(
             saldoAnterior = Number(contaBancaria.saldoAtual);
             saldoPosterior = Math.round((saldoAnterior - Number(parcela.valor)) * 100) / 100;
             await tx.contaBancaria.update({ where: { id: contaBancaria.id }, data: { saldoAtual: saldoPosterior } });
+            // Pago no cartão de crédito: a compra entra na FATURA, como na baixa pelo contas a
+            // pagar. Sem isto, nota lançada como "já paga no cartão" debitava o saldo do cartão
+            // mas nunca aparecia na fatura — 22 notas da Valleteclab em novembro/2026 (~R$ 10,6 mil),
+            // e a fatura do sistema ficava menor que a cobrança real do cartão.
+            if (contaBancaria.tipo === "CARTAO") {
+              await lancarCompraNoCartao(tx, scope, {
+                cartaoId: contaBancaria.id,
+                contaPagarId: contaPagar.id,
+                descricao: contaPagar.descricao,
+                valor: Number(parcela.valor),
+                parcelas: 1,
+                dataCompra: pagoEm ?? new Date()
+              });
+            }
           }
         }
         await tx.movimentoFinanceiro.create({

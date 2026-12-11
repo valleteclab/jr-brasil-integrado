@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import type { TenantScope } from "@/lib/auth/dev-session";
 import { createAuditLog } from "@/lib/audit/audit-service";
 import { scopedByTenantCompany } from "@/lib/auth/dev-session";
-import { lancarCompraNoCartao, quitarFaturaDaContaPagar } from "./fatura-cartao-use-cases";
+import { lancarCompraNoCartao, quitarFaturaDaContaPagar, retirarCompraDoCartao } from "./fatura-cartao-use-cases";
 
 const TX_OPTIONS = { maxWait: 10000, timeout: 20000 };
 
@@ -611,6 +611,11 @@ export async function estornarBaixaPayable(scope: TenantScope, contaPagarId: str
         where: { id: mov.contaBancariaId },
         data: { saldoAtual: saldoPosterior }
       });
+
+      // Baixa feita no cartão: a compra sai da fatura junto — senão a fatura continua cobrando.
+      if (contaBancaria.tipo === "CARTAO") {
+        await retirarCompraDoCartao(tx, scope, { cartaoId: contaBancaria.id, contaPagarId, valor });
+      }
 
       await tx.movimentoFinanceiro.create({
         data: {
