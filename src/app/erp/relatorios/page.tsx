@@ -290,7 +290,12 @@ export default async function RelatoriosPage({ searchParams }: { searchParams?: 
       <PageHeader
         eyebrow="Análises"
         title="Relatórios gerenciais"
-        action={<Button href="/erp/fiscal/simples" variant="light">Simples Nacional / MEI</Button>}
+        action={
+          <>
+            <Button href="/erp/relatorios/fechamento-contabil">Fechamento para a contabilidade</Button>
+            <Button href="/erp/fiscal/simples" variant="light">Simples Nacional / MEI</Button>
+          </>
+        }
       >
         <p>Dados em tempo real — período padrão 30 dias para vendas e DRE.</p>
       </PageHeader>
