@@ -5,7 +5,8 @@
  * transporte SOAP 1.2 com TLS-mútuo (soapEnvelope/postSoap), espelhando os padrões do nfe-xml.ts.
  */
 import type { AmbienteFiscal } from "@prisma/client";
-import { AN_RECEPCAO_EVENTO, cUFFromUF, resolveNfceEndpoints, resolveSefazEndpoints } from "./endpoints";
+import { AN_RECEPCAO_EVENTO, cUFFromUF, resolveNfceEndpoints, resolveSefazEndpoints, resolveSvcEndpoints } from "./endpoints";
+import { chaveEmitidaEmSvc } from "./contingencia";
 import { NFE_NS, SOAP_ACTION, WSDL_NS, pickBlock, pickTag, postSoap, soapEnvelope } from "./soap";
 import { signXml } from "./sign";
 import { normalizeDocumento } from "@/lib/fiscal/documento";
@@ -54,10 +55,13 @@ export type EventoResult = {
 };
 
 /** Endpoints por MODELO (posições 21-22 da chave): NFC-e (65) → SVRS; NF-e (55) → autorizadora da
- *  UF. Eventos e consulta de protocolo da NFC-e vão para a SVRS, não para a SEFAZ própria da UF. */
+ *  UF. Eventos e consulta de protocolo da NFC-e vão para a SVRS, não para a SEFAZ própria da UF.
+ *  NF-e emitida em contingência SVC (tpEmis 6/7 na chave) é consultada/cancelada na própria SVC. */
 function endpointsForChave(chNFe: string, uf: string, ambiente: AmbienteFiscal) {
   const modelo = normalizeDfeKey(chNFe).slice(20, 22);
-  return modelo === "65" ? resolveNfceEndpoints(uf, ambiente) : resolveSefazEndpoints(uf, ambiente);
+  if (modelo === "65") return resolveNfceEndpoints(uf, ambiente);
+  const svc = chaveEmitidaEmSvc(chNFe) ? resolveSvcEndpoints(uf, ambiente) : null;
+  return svc ? svc.endpoints : resolveSefazEndpoints(uf, ambiente);
 }
 
 /** Id do evento: "ID" + tpEvento(6) + chNFe(44) + nSeqEvento(2 dígitos, zero-padded). */

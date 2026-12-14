@@ -14,10 +14,11 @@ import type {
   CancelInput, CancelResult, CorrectionInput, CorrectionResult,
   EmitInput, EmitResult, FiscalProvider, ProviderContext, TestConnectionResult
 } from "./types";
-import { cUFFromUF, resolveNfceEndpoints, resolveSefazEndpoints } from "./sefaz/endpoints";
+import { cUFFromUF, resolveNfceEndpoints, resolveSefazEndpoints, resolveSvcEndpoints } from "./sefaz/endpoints";
 import { buildNfceQrCode } from "./sefaz/qrcode-nfce";
 import { NFE_NS, SOAP_ACTION, WSDL_NS, pickBlock, pickTag, postSoap, soapEnvelope } from "./sefaz/soap";
-import { buildNfeXml } from "./sefaz/nfe-xml";
+import { buildNfeXml, type ContingenciaSvc } from "./sefaz/nfe-xml";
+import { dataHoraBrasilia, falhouAntesDoEnvio, justificativaContingencia } from "./sefaz/contingencia";
 import { pfxToPem, signNfe } from "./sefaz/sign";
 import {
   buildEventoCCe, buildEventoCancelamento, consultarProtocolo, enviarEvento,
@@ -88,34 +89,64 @@ export class SefazFiscalProvider implements FiscalProvider {
       return { status: "ERRO", motivo: "NFC-e exige CSC e idCSC cadastrados (Configurações → Fiscal → NFC-e)." };
     }
 
-    let chave: string;
-    let signed: string;
-    try {
-      const built = buildNfeXml(input);
-      chave = built.chave;
-      const { privateKeyPem, certPem } = pfxToPem(ctx.certificado.pfx, ctx.certificado.senha);
-      signed = signNfe(built.xml, privateKeyPem, certPem);
+    // Monta e assina. Em contingência a chave muda (o tpEmis faz parte dela), então remonta tudo.
+    const montar = (contingencia?: ContingenciaSvc): { chave: string; signed: string } => {
+      const built = buildNfeXml(input, contingencia ? { contingencia } : undefined);
+      const { privateKeyPem, certPem } = pfxToPem(ctx.certificado!.pfx, ctx.certificado!.senha);
+      let assinado = signNfe(built.xml, privateKeyPem, certPem);
       if (isNfce) {
         // infNFeSupl (QR Code + urlChave) vai entre </infNFe> e <Signature> (ordem do XSD). NÃO é
         // assinado (a assinatura referencia o Id do infNFe), então inseri-lo após assinar é válido.
         const tpAmb = input.document.ambiente === "PRODUCAO" ? "1" : "2";
-        const qr = buildNfceQrCode({ chave, tpAmb, idCsc: ctx.nfceIdCsc!, csc: ctx.nfceCsc!, uf, ambiente: ctx.ambiente });
+        const qr = buildNfceQrCode({ chave: built.chave, tpAmb, idCsc: ctx.nfceIdCsc!, csc: ctx.nfceCsc!, uf, ambiente: ctx.ambiente });
         const supl = `<infNFeSupl><qrCode><![CDATA[${qr.qrCode}]]></qrCode><urlChave>${qr.urlChave}</urlChave></infNFeSupl>`;
-        signed = signed.replace(/<Signature\b/, `${supl}<Signature`);
+        assinado = assinado.replace(/<Signature/, `${supl}<Signature`);
       }
+      return { chave: built.chave, signed: assinado };
+    };
+
+    let chave: string;
+    let signed: string;
+    try {
+      ({ chave, signed } = montar());
     } catch (e) {
       return { status: "ERRO", motivo: `Falha ao montar/assinar a ${isNfce ? "NFC-e" : "NF-e"}: ${e instanceof Error ? e.message : String(e)}` };
     }
 
     // Lote síncrono (indSinc=1): a SEFAZ devolve o protNFe direto no retorno.
-    const idLote = chave.slice(-15);
-    const enviNFe =
-      `<enviNFe versao="4.00" xmlns="${NFE_NS}">` +
-      `<idLote>${idLote}</idLote><indSinc>1</indSinc>${signed}` +
-      `</enviNFe>`;
+    const enviar = (endpoint: string, xmlAssinado: string, chaveNota: string) => {
+      const enviNFe =
+        `<enviNFe versao="4.00" xmlns="${NFE_NS}">` +
+        `<idLote>${chaveNota.slice(-15)}</idLote><indSinc>1</indSinc>${xmlAssinado}` +
+        `</enviNFe>`;
+      return postSoap(endpoint, soapEnvelope(WSDL_NS.autorizacao, enviNFe), ctx.certificado!, SOAP_ACTION.autorizacao);
+    };
+
     // NFC-e tem autorizadora própria (a BA delega à SVRS); NF-e 55 usa a tabela da UF.
     const endpoints = isNfce ? resolveNfceEndpoints(uf, ctx.ambiente) : resolveSefazEndpoints(uf, ctx.ambiente);
-    const res = await postSoap(endpoints.autorizacao, soapEnvelope(WSDL_NS.autorizacao, enviNFe), ctx.certificado, SOAP_ACTION.autorizacao);
+    let res: Awaited<ReturnType<typeof postSoap>>;
+    let emitidaEmSvc: string | null = null;
+    try {
+      res = await enviar(endpoints.autorizacao, signed, chave);
+    } catch (err) {
+      // Autorizadora da UF fora do ar. Só vai para a SVC se a nota NEM SAIU daqui (conexão recusada,
+      // DNS, rede) — aí o mesmo número pode ser autorizado na SVC sem risco de duplicidade. Tempo
+      // esgotado depois de conectar NÃO vai: a UF pode ter autorizado. Ver sefaz/contingencia.ts.
+      const svc = !isNfce ? resolveSvcEndpoints(uf, ctx.ambiente) : null;
+      if (!svc || !falhouAntesDoEnvio(err)) throw err;
+      try {
+        ({ chave, signed } = montar({
+          tpEmis: svc.tpEmis,
+          dhCont: dataHoraBrasilia(),
+          xJust: justificativaContingencia(uf, svc.nome)
+        }));
+      } catch (e) {
+        return { status: "ERRO", motivo: `Falha ao montar a NF-e em contingência ${svc.nome}: ${e instanceof Error ? e.message : String(e)}` };
+      }
+      res = await enviar(svc.endpoints.autorizacao, signed, chave);
+      emitidaEmSvc = svc.nome;
+    }
+    const avisoSvc = emitidaEmSvc ? `Emitida em contingência ${emitidaEmSvc} (SEFAZ-${uf.toUpperCase()} fora do ar). ` : "";
 
     const protNFe = pickBlock(res.body, "protNFe");
     const loteCStat = pickTag(res.body, "cStat");
@@ -125,9 +156,9 @@ export class SefazFiscalProvider implements FiscalProvider {
       // Sem protNFe: lote recebido (assíncrono, cStat 103) ou erro/rejeição de lote.
       const motivo = `${loteCStat ? `cStat ${loteCStat}: ` : ""}${pickTag(res.body, "xMotivo") || `HTTP ${res.statusCode}`}`;
       if (loteCStat === "103" || nRec) {
-        return { status: "PROCESSANDO", reciboLote: nRec ?? undefined, motivo: `Lote recebido — consultar recibo (F3). ${motivo}` };
+        return { status: "PROCESSANDO", reciboLote: nRec ?? undefined, motivo: `${avisoSvc}Lote recebido — consultar recibo (F3). ${motivo}` };
       }
-      return { status: "REJEITADA", motivo };
+      return { status: "REJEITADA", motivo: `${avisoSvc}${motivo}` };
     }
 
     const cStat = pickTag(protNFe, "cStat") ?? "";
@@ -139,9 +170,9 @@ export class SefazFiscalProvider implements FiscalProvider {
     if (status === "AUTORIZADA") {
       // nfeProc = NF-e assinada + protNFe (XML distribuível/arquivável).
       const nfeProc = `<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="${NFE_NS}">${signed}${protNFe}</nfeProc>`;
-      return { status, chaveAcesso: chNFe, protocolo: nProt, providerRef: chNFe, reciboLote: nRec ?? undefined, xml: nfeProc, motivo: `${cStat} ${xMotivo}`.trim() };
+      return { status, chaveAcesso: chNFe, protocolo: nProt, providerRef: chNFe, reciboLote: nRec ?? undefined, xml: nfeProc, motivo: `${avisoSvc}${cStat} ${xMotivo}`.trim() };
     }
-    return { status, chaveAcesso: chNFe, motivo: `${cStat} ${xMotivo}`.trim() };
+    return { status, chaveAcesso: chNFe, motivo: `${avisoSvc}${cStat} ${xMotivo}`.trim() };
   }
 
   async cancel(input: CancelInput, ctx: ProviderContext): Promise<CancelResult> {
