@@ -54,6 +54,15 @@ const TIPOS_ADITIVO = [
   { value: "OUTRO", label: "Outro" }
 ];
 
+const TIPOS_ANEXO = [
+  { value: "CONTRATO", label: "Contrato" },
+  { value: "ADITIVO", label: "Termo aditivo" },
+  { value: "EMPENHO", label: "Nota de empenho" },
+  { value: "EDITAL", label: "Edital / termo de referência" },
+  { value: "ATA", label: "Ata de registro de preços" },
+  { value: "OUTRO", label: "Outro" }
+];
+
 const FORM_VAZIO = {
   numero: "",
   descricao: "",
@@ -85,7 +94,7 @@ async function chamar<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
-export function ContratosWorkspace({ contratos, clientes }: { contratos: ContratoResumo[]; clientes: Opcao[] }) {
+export function ContratosWorkspace({ contratos, clientes, whatsappAviso }: { contratos: ContratoResumo[]; clientes: Opcao[]; whatsappAviso: string | null }) {
   const router = useRouter();
   const [filtro, setFiltro] = useState<Filtro>("ativos");
   const [busca, setBusca] = useState("");
@@ -95,6 +104,23 @@ export function ContratosWorkspace({ contratos, clientes }: { contratos: Contrat
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
+  const [avisos, setAvisos] = useState(false);
+  const [whats, setWhats] = useState(whatsappAviso ?? "");
+
+  async function salvarAvisos() {
+    setBusy(true);
+    setErro("");
+    try {
+      const r = await chamar<{ config: { whatsappTelefone: string | null } }>("/api/erp/contratos/config", { method: "PUT", body: JSON.stringify({ whatsappTelefone: whats }) });
+      setWhats(r.config.whatsappTelefone ?? "");
+      setOk(r.config.whatsappTelefone ? "Avisos de vencimento também irão para o WhatsApp." : "Avisos de vencimento só no sino do ERP.");
+      setAvisos(false);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Falha ao salvar.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const ativos = contratos.filter((c) => c.ativo);
   const kpis = {
@@ -211,6 +237,9 @@ export function ContratosWorkspace({ contratos, clientes }: { contratos: Contrat
         </nav>
         <input placeholder="Buscar nº, objeto, órgão, licitação…" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ minWidth: 260 }} />
         <div className="grow" />
+        <button type="button" className="btn-erp ghost sm" onClick={() => setAvisos((v) => !v)} title="Para onde vai o aviso de vencimento">
+          🔔 Avisos{whats ? " · WhatsApp" : ""}
+        </button>
         <button type="button" className="btn-erp primary sm" onClick={() => (form ? setForm(null) : novo())}>
           {form ? "Fechar formulário" : "+ Novo contrato"}
         </button>
@@ -218,6 +247,28 @@ export function ContratosWorkspace({ contratos, clientes }: { contratos: Contrat
 
       {erro && <div className="alert danger"><span className="lead">Erro:</span><span>{erro}</span></div>}
       {ok && <div className="alert success"><span className="lead">OK:</span><span>{ok}</span></div>}
+
+      {avisos && (
+        <div className="erp-card" style={{ marginBottom: 16 }}>
+          <div className="erp-card-head"><h3>Aviso de vencimento</h3></div>
+          <div style={{ padding: "0 16px 16px" }}>
+            <p style={{ marginTop: 0 }}>
+              Cada contrato avisa no sino do ERP (quem tem acesso ao fiscal) quando entra no prazo de aviso dele, a 30, 15 e 7 dias,
+              no dia do vencimento e depois de vencido. Informe um WhatsApp para receber também por lá.
+            </p>
+            <div className="erp-form" style={{ padding: 0 }}>
+              <label>
+                WhatsApp (com DDD)
+                <input value={whats} onChange={(e) => setWhats(e.target.value)} placeholder="Ex.: 71 99999-8888 (vazio = só o sino)" />
+              </label>
+            </div>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 8 }}>
+              <button type="button" className="btn-erp ghost sm" disabled={busy} onClick={() => setAvisos(false)}>Cancelar</button>
+              <button type="button" className="btn-erp primary sm" disabled={busy} onClick={salvarAvisos}>Salvar</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {form && (
         <ContratoForm form={form} setForm={setForm} clientes={clientes} editando={Boolean(editandoId)} busy={busy} onSalvar={salvar} onCancelar={() => setForm(null)} />
@@ -423,7 +474,8 @@ function DetalheContrato({
   onErro: (msg: string) => void;
 }) {
   const hoje = new Date().toISOString().slice(0, 10);
-  const [aba, setAba] = useState<"notas" | "aditivos" | "empenhos">("notas");
+  const [aba, setAba] = useState<"notas" | "aditivos" | "empenhos" | "documentos">("notas");
+  const [tipoDocumento, setTipoDocumento] = useState("CONTRATO");
   const [busy, setBusy] = useState(false);
   const [selecionadas, setSelecionadas] = useState<string[]>([]);
   const [aditivo, setAditivo] = useState({ numero: "", tipo: "PRAZO", dataAssinatura: hoje, valor: "", novaVigenciaFim: "", descricao: "" });
@@ -449,11 +501,28 @@ function DetalheContrato({
       return vincularNotas ? `${r.alteradas} nota(s) vinculada(s) ao contrato ${c.numero}.` : `${r.alteradas} nota(s) desvinculada(s).`;
     });
 
-  const excluir = (tipo: "aditivo" | "empenho", id: string) => {
+  const excluir = (tipo: "aditivo" | "empenho" | "anexo", id: string) => {
     if (!window.confirm(`Excluir este ${tipo}?`)) return;
     void executar(async () => {
       await chamar(`/api/erp/contratos/${c.id}/itens/${id}?tipo=${tipo}`, { method: "DELETE" });
-      return tipo === "aditivo" ? "Aditivo excluído." : "Empenho excluído.";
+      return tipo === "aditivo" ? "Aditivo excluído." : tipo === "empenho" ? "Empenho excluído." : "Anexo excluído.";
+    });
+  };
+
+  const enviarArquivos = (arquivos: FileList | null) => {
+    if (!arquivos?.length) return;
+    const lista = Array.from(arquivos);
+    void executar(async () => {
+      for (const arquivo of lista) {
+        if (arquivo.size > 10 * 1024 * 1024) throw new Error(`${arquivo.name}: acima de 10 MB.`);
+        const fd = new FormData();
+        fd.append("file", arquivo);
+        fd.append("tipoDocumento", tipoDocumento);
+        const res = await fetch(`/api/erp/contratos/${c.id}/anexos`, { method: "POST", body: fd });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) throw new Error(`${arquivo.name}: ${data.error || "não foi possível anexar."}`);
+      }
+      return lista.length > 1 ? `${lista.length} arquivos anexados.` : "Arquivo anexado.";
     });
   };
 
@@ -496,6 +565,7 @@ function DetalheContrato({
           <button type="button" className={aba === "notas" ? "active" : ""} onClick={() => setAba("notas")}>Notas emitidas ({c.notas.length})</button>
           <button type="button" className={aba === "aditivos" ? "active" : ""} onClick={() => setAba("aditivos")}>Aditivos ({c.aditivos.length})</button>
           <button type="button" className={aba === "empenhos" ? "active" : ""} onClick={() => setAba("empenhos")}>Empenhos ({c.empenhos.length})</button>
+          <button type="button" className={aba === "documentos" ? "active" : ""} onClick={() => setAba("documentos")}>Documentos ({c.anexos.length})</button>
         </nav>
 
         {aba === "notas" && (
@@ -592,6 +662,41 @@ function DetalheContrato({
               >
                 Registrar aditivo
               </button>
+            </div>
+          </>
+        )}
+
+        {aba === "documentos" && (
+          <>
+            <table className="erp-table" style={{ marginTop: 8 }}>
+              <thead><tr><th>Documento</th><th>Tipo</th><th>Enviado em</th><th className="num">Tamanho</th><th className="actions" /></tr></thead>
+              <tbody>
+                {c.anexos.length === 0 && <tr><td colSpan={5} className="table-note">Nenhum documento. Anexe o PDF do contrato, dos aditivos, dos empenhos ou do edital.</td></tr>}
+                {c.anexos.map((a) => (
+                  <tr key={a.id}>
+                    <td><a href={`/api/erp/contratos/${c.id}/anexos/${a.id}`} target="_blank" rel="noreferrer">{a.mimeType === "application/pdf" ? "📄" : "🖼"} {a.nome}</a></td>
+                    <td>{TIPOS_ANEXO.find((t) => t.value === a.tipoDocumento)?.label ?? a.tipoDocumento}</td>
+                    <td>{new Date(a.criadoEm).toLocaleDateString("pt-BR")}</td>
+                    <td className="num">{a.tamanho >= 1024 * 1024 ? `${(a.tamanho / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(a.tamanho / 1024))} KB`}</td>
+                    <td className="actions">
+                      <a className="btn-erp ghost xs" href={`/api/erp/contratos/${c.id}/anexos/${a.id}?download=1`}>Baixar</a>
+                      <button type="button" className="btn-erp ghost xs" disabled={busy} onClick={() => excluir("anexo", a.id)}>Excluir</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="erp-form" style={{ marginTop: 8 }}>
+              <label>
+                Tipo do documento
+                <select value={tipoDocumento} onChange={(e) => setTipoDocumento(e.target.value)}>
+                  {TIPOS_ANEXO.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </select>
+              </label>
+              <label>
+                Arquivo (PDF ou foto, até 10 MB)
+                <input type="file" multiple accept="application/pdf,image/png,image/jpeg" disabled={busy} onChange={(e) => { enviarArquivos(e.target.files); e.target.value = ""; }} />
+              </label>
             </div>
           </>
         )}

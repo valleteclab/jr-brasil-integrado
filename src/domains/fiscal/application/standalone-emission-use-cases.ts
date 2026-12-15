@@ -93,11 +93,15 @@ export type ProductInvoiceAvulsaInput = {
   /** Baixa estoque dos itens de catálogo após autorização (padrão: false). */
   baixarEstoque?: boolean;
   sendEmailToCustomer?: boolean;
+  /** Contrato (licitação) ao qual a nota é faturada. */
+  contratoId?: string | null;
 };
 
 
 export type ServiceInvoiceAvulsaInput = {
   receiver: ReceiverInput;
+  /** Contrato (licitação/obra) ao qual a nota é faturada. */
+  contratoId?: string | null;
   observacoes?: string | null;
   condicaoPagamento?: string | null;
   formaPagamento?: string | null;
@@ -364,7 +368,8 @@ export async function emitProductInvoiceAvulsa(scope: TenantScope, input: Produc
   const nota = await emitFiscalDocument(scope, doc, {
     clienteId: input.receiver.clienteId ?? null,
     notaOrigemId: input.notaOrigemId ?? null,
-    retryNotaId: input.retryNotaId ?? null
+    retryNotaId: input.retryNotaId ?? null,
+    obraContratoId: typeof input.contratoId === "string" && input.contratoId ? input.contratoId : null
   });
 
   // Movimento de estoque opcional (somente itens de catálogo) após autorização. Devolução
@@ -510,7 +515,8 @@ export async function emitServiceInvoiceAvulsa(scope: TenantScope, input: Servic
 
   const nota = await emitFiscalDocument(scope, doc, {
     clienteId: input.receiver.clienteId ?? null,
-    retryNotaId: input.retryNotaId ?? null
+    retryNotaId: input.retryNotaId ?? null,
+    obraContratoId: typeof input.contratoId === "string" && input.contratoId ? input.contratoId : null
   });
 
   // Substituição autorizada: marca a NFS-e antiga como SUBSTITUIDA e liga a nova a ela.

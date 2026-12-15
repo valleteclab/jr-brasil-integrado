@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ModalidadeEmpreitada, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import type { TenantScope } from "@/lib/auth/dev-session";
@@ -104,7 +105,11 @@ export type NotaContratoDto = {
   recebido: number;
 };
 
+export const TIPOS_ANEXO = ["CONTRATO", "ADITIVO", "EMPENHO", "EDITAL", "ATA", "OUTRO"] as const;
+export type AnexoDto = { id: string; nome: string; tipoDocumento: string; mimeType: string; tamanho: number; criadoEm: string };
+
 export type ContratoDetalhe = ContratoResumo & {
+  anexos: AnexoDto[];
   aditivos: AditivoDto[];
   empenhos: EmpenhoDto[];
   notas: NotaContratoDto[];
@@ -355,8 +360,15 @@ export async function detalheContrato(scope: TenantScope, id: string, hoje: Date
       })
     : [];
 
+  const anexos = await prisma.contratoAnexo.findMany({
+    where: { ...scopedByTenantCompany(scope), contratoId: contrato.id },
+    select: { id: true, nome: true, tipoDocumento: true, mimeType: true, tamanho: true, criadoEm: true },
+    orderBy: { criadoEm: "desc" }
+  });
+
   return {
     ...montarResumo(contrato, hoje),
+    anexos: anexos.map((a) => ({ ...a, criadoEm: a.criadoEm.toISOString() })),
     aditivos: contrato.aditivos.map((a) => ({
       id: a.id,
       numero: a.numero,
@@ -552,25 +564,30 @@ export async function adicionarEmpenho(
   return { id: e.id, numero: e.numero, data: iso(e.data) ?? "", valor: v, descricao: e.descricao };
 }
 
-/** Exclui um aditivo ou empenho lançado por engano (sempre dentro do contrato e da empresa). */
+/** Exclui um aditivo, empenho ou anexo lançado por engano (sempre dentro do contrato e da empresa). */
 export async function excluirItemContrato(
   scope: TenantScope,
   contratoId: string,
-  tipo: "aditivo" | "empenho",
+  tipo: "aditivo" | "empenho" | "anexo",
   itemId: string,
   usuarioId?: string
 ): Promise<void> {
   const contrato = await carregarContrato(scope, contratoId);
   const where = { id: itemId, contratoId: contrato.id, ...scopedByTenantCompany(scope) };
   await prisma.$transaction(async (tx) => {
-    const r = tipo === "aditivo" ? await tx.contratoAditivo.deleteMany({ where }) : await tx.contratoEmpenho.deleteMany({ where });
-    if (r.count === 0) throw new ContratoError(tipo === "aditivo" ? "Aditivo não encontrado." : "Empenho não encontrado.");
+    const r =
+      tipo === "aditivo"
+        ? await tx.contratoAditivo.deleteMany({ where })
+        : tipo === "empenho"
+          ? await tx.contratoEmpenho.deleteMany({ where })
+          : await tx.contratoAnexo.deleteMany({ where });
+    if (r.count === 0) throw new ContratoError(tipo === "aditivo" ? "Aditivo não encontrado." : tipo === "empenho" ? "Empenho não encontrado." : "Anexo não encontrado.");
     await createAuditLog(tx, {
       scope,
       usuarioId,
       entidade: "ObraContrato",
       entidadeId: contrato.id,
-      acao: tipo === "aditivo" ? "CONTRATO_ADITIVO_EXCLUIDO" : "CONTRATO_EMPENHO_EXCLUIDO",
+      acao: tipo === "aditivo" ? "CONTRATO_ADITIVO_EXCLUIDO" : tipo === "empenho" ? "CONTRATO_EMPENHO_EXCLUIDO" : "CONTRATO_ANEXO_EXCLUIDO",
       payload: { itemId }
     });
   });
@@ -605,4 +622,69 @@ export async function vincularNotasContrato(
     });
     return { alteradas: r.count };
   });
+}
+
+// ─── Anexos (PDF do contrato, aditivos, empenhos, edital, ata) ────────────────────────────────
+
+export const ANEXO_MAX_BYTES = 10 * 1024 * 1024;
+const ANEXOS_POR_CONTRATO = 50;
+
+/** Tipo real do arquivo pela assinatura (não confia na extensão nem no mimeType do navegador). */
+export function tipoDoArquivo(buffer: Buffer): "application/pdf" | "image/png" | "image/jpeg" | null {
+  if (buffer.subarray(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "image/jpeg";
+  return null;
+}
+
+/** Anexa um arquivo (PDF, ou foto/scan PNG/JPEG) ao contrato. Mesmo arquivo duas vezes é recusado. */
+export async function anexarArquivo(
+  scope: TenantScope,
+  contratoId: string,
+  input: { nome: string; buffer: Buffer; tipoDocumento?: unknown },
+  usuarioId?: string
+): Promise<AnexoDto> {
+  const contrato = await carregarContrato(scope, contratoId);
+  if (!input.buffer.length) throw new ContratoError("O arquivo está vazio.");
+  if (input.buffer.length > ANEXO_MAX_BYTES) throw new ContratoError("Arquivo acima de 10 MB. Comprima o PDF e tente de novo.");
+  const mimeType = tipoDoArquivo(input.buffer);
+  if (!mimeType) throw new ContratoError("Envie um PDF (ou foto PNG/JPEG do documento).");
+  const tipoDocumento = (TIPOS_ANEXO as readonly string[]).includes(String(input.tipoDocumento)) ? String(input.tipoDocumento) : "CONTRATO";
+  const nome = (input.nome || "documento").replace(/[\\/\r\n"]/g, "_").trim().slice(0, 150) || "documento";
+  const sha256 = createHash("sha256").update(input.buffer).digest("hex");
+
+  const where = { ...scopedByTenantCompany(scope), contratoId: contrato.id };
+  if ((await prisma.contratoAnexo.count({ where })) >= ANEXOS_POR_CONTRATO) {
+    throw new ContratoError(`Limite de ${ANEXOS_POR_CONTRATO} anexos por contrato.`);
+  }
+  if (await prisma.contratoAnexo.findFirst({ where: { ...where, sha256 }, select: { id: true } })) {
+    throw new ContratoError("Este arquivo já está anexado ao contrato.");
+  }
+
+  const a = await prisma.$transaction(async (tx) => {
+    const criado = await tx.contratoAnexo.create({
+      data: { ...where, tipoDocumento, nome, mimeType, tamanho: input.buffer.length, sha256, conteudo: input.buffer, enviadoPorId: usuarioId ?? null },
+      select: { id: true, nome: true, tipoDocumento: true, mimeType: true, tamanho: true, criadoEm: true }
+    });
+    await createAuditLog(tx, {
+      scope,
+      usuarioId,
+      entidade: "ObraContrato",
+      entidadeId: contrato.id,
+      acao: "CONTRATO_ANEXO_CRIADO",
+      payload: { anexoId: criado.id, nome, tipoDocumento, tamanho: input.buffer.length, sha256 }
+    });
+    return criado;
+  });
+  return { ...a, criadoEm: a.criadoEm.toISOString() };
+}
+
+/** Conteúdo de um anexo, sempre dentro do contrato e da empresa do usuário. */
+export async function baixarAnexo(scope: TenantScope, contratoId: string, anexoId: string) {
+  const anexo = await prisma.contratoAnexo.findFirst({
+    where: { id: anexoId, contratoId, ...scopedByTenantCompany(scope) },
+    select: { nome: true, mimeType: true, conteudo: true }
+  });
+  if (!anexo) throw new ContratoError("Anexo não encontrado.");
+  return anexo;
 }

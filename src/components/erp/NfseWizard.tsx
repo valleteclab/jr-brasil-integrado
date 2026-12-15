@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { ContratoSelect } from "@/components/erp/ContratoSelect";
 import { useRouter } from "next/navigation";
 import type { EmissaoFormData } from "@/lib/services/fiscal-emit";
 import type { EmissaoPrefill } from "@/lib/services/fiscal";
@@ -170,6 +171,7 @@ export function NfseWizard({ data, initial = null }: { data: EmissaoFormData; in
   const [dataCompetencia, setDataCompetencia] = useState(hoje);
   const [tomadorModo, setTomadorModo] = useState<TomadorModo>(iniTomadorModo);
   const [clienteId, setClienteId] = useState(ini?.clienteId ?? "");
+  const [contratoId, setContratoId] = useState("");
   // Atalho "+ Cadastrar": cliente criado no drawer entra no topo da lista e já fica selecionado.
   const [cadastroAberto, setCadastroAberto] = useState(false);
   const [clientesExtra, setClientesExtra] = useState<Cliente[]>([]);
@@ -420,6 +422,7 @@ export function NfseWizard({ data, initial = null }: { data: EmissaoFormData; in
 
       const body = {
         receiver,
+        contratoId: contratoId || undefined,
         codigoServicoLc116: codigoLc116,
         codigoNbs: itemNbs.replace(/\D/g, "") || undefined,
         aliquotaIss: !dispensaAliquota && aliquotaIss > 0 ? aliquotaIss : undefined,
@@ -629,6 +632,15 @@ export function NfseWizard({ data, initial = null }: { data: EmissaoFormData; in
                   A NFS-e será emitida sem identificação do tomador. Alguns Códigos de Tributação Nacional exigem o tomador para definir o local de incidência do ISSQN.
                 </p>
               )}
+              <div className="erp-form" style={{ marginTop: 12 }}>
+                <ContratoSelect
+                  value={contratoId}
+                  onChange={setContratoId}
+                  clienteId={tomadorModo === "cadastrado" ? clienteId : null}
+                  documento={tomadorModo === "cadastrado" ? cliente?.documento ?? null : tDocumento}
+                  valorNota={valorServico + valorMaterial}
+                />
+              </div>
             </div>
           </div>
         </div>

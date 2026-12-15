@@ -1,5 +1,6 @@
 "use client";
 
+import { ContratoSelect } from "@/components/erp/ContratoSelect";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { correspondeBusca } from "@/lib/search/normalize";
@@ -133,6 +134,7 @@ export function EmissaoAvulsaWorkspace({ data, initial }: { data: EmissaoFormDat
     initial && !initial.clienteId ? "avulso" : "cadastrado"
   );
   const [clienteId, setClienteId] = useState<string>(initial?.clienteId ?? "");
+  const [contratoId, setContratoId] = useState("");
   // NFC-e: CPF do consumidor na nota (opcional, sem precisar cadastrar) e drawer de cadastro.
   const [cpfConsumidor, setCpfConsumidor] = useState("");
   const [cadastroAberto, setCadastroAberto] = useState(false);
@@ -542,6 +544,7 @@ export function EmissaoAvulsaWorkspace({ data, initial }: { data: EmissaoFormDat
         };
       }
 
+      if (contratoId && !isNfce) body.contratoId = contratoId;
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -756,6 +759,17 @@ export function EmissaoAvulsaWorkspace({ data, initial }: { data: EmissaoFormDat
                   </select>
                 </label>
                 <label>Cód. município (IBGE)<input value={avIbge} onChange={(e) => setAvIbge(e.target.value)} inputMode="numeric" placeholder="7 dígitos" /></label>
+              </div>
+            )}
+            {!isNfce && (
+              <div className="erp-form">
+                <ContratoSelect
+                  value={contratoId}
+                  onChange={setContratoId}
+                  clienteId={modoDest === "cadastrado" ? clienteId : null}
+                  documento={modoDest === "cadastrado" ? clienteSel?.documento ?? null : avDocumento}
+                  valorNota={total}
+                />
               </div>
             )}
           </div>

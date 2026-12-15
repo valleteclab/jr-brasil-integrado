@@ -375,6 +375,8 @@ model Tenant {
   // Agente operador (rotinas automáticas, ex.: entrada de NF-e). OPT-IN: desligado até o dono do
   // SaaS liberar para o cliente; depois o admin do cliente ainda liga o agente no painel.
   agenteOperadorHabilitado Boolean                  @default(false) // /erp/agente-operador
+  // Contratos e licitações (vigência, aditivos, empenhos, notas, alerta de vencimento). OPT-IN.
+  contratosHabilitado      Boolean                  @default(false) // /erp/contratos
   empresas                 Empresa[]
   vinculos                 UsuarioVinculo[]
   perfis                   Perfil[]
@@ -869,26 +871,30 @@ model ObraContrato {
 
   // --- Controle do contrato (licitação / contratos com órgãos públicos e clientes) ---
   /// Objeto do contrato: OBRA | SERVICO | FORNECIMENTO. A modalidade da empreitada só vale para OBRA.
-  tipoObjeto          String            @default("OBRA")
-  clienteId           String?
-  cliente             Cliente?          @relation(fields: [clienteId], references: [id])
+  tipoObjeto           String            @default("OBRA")
+  clienteId            String?
+  cliente              Cliente?          @relation(fields: [clienteId], references: [id])
   /// Modalidade da licitação: PREGAO_ELETRONICO | PREGAO_PRESENCIAL | CONCORRENCIA | TOMADA_PRECOS |
   /// CONVITE | DISPENSA | INEXIGIBILIDADE | ADESAO_ATA | CHAMAMENTO | OUTRA.
-  modalidadeLicitacao String?
-  numeroLicitacao     String?
-  numeroProcesso      String?
+  modalidadeLicitacao  String?
+  numeroLicitacao      String?
+  numeroProcesso       String?
   /// Valor global ORIGINAL do contrato; aditivos de valor somam/subtraem a partir dele.
-  valorGlobal         Decimal?          @db.Decimal(14, 2)
-  dataAssinatura      DateTime?
-  vigenciaInicio      DateTime?
+  valorGlobal          Decimal?          @db.Decimal(14, 2)
+  dataAssinatura       DateTime?
+  vigenciaInicio       DateTime?
   /// Fim da vigência ORIGINAL; aditivo de prazo com novaVigenciaFim prorroga.
-  vigenciaFim         DateTime?
+  vigenciaFim          DateTime?
   /// Gestor/fiscal do contrato no órgão (nome/contato), para cobrar medição e atesto.
-  gestorContrato      String?
+  gestorContrato       String?
   /// Com quantos dias de antecedência o contrato aparece como "vencendo".
-  avisoDiasAntes      Int               @default(60)
-  aditivos            ContratoAditivo[]
-  empenhos            ContratoEmpenho[]
+  avisoDiasAntes       Int               @default(60)
+  aditivos             ContratoAditivo[]
+  empenhos             ContratoEmpenho[]
+  anexos               ContratoAnexo[]
+  /// Último aviso de vencimento enviado (marco em dias: 60, 30, 15, 7, 0 ou -1 = vencido) — evita repetir.
+  avisoVencimentoMarco Int?
+  avisoVencimentoEm    DateTime?
 
   @@unique([tenantId, empresaId, numero])
   @@index([tenantId, empresaId, ativo])
@@ -911,6 +917,39 @@ model ContratoAditivo {
   novaVigenciaFim DateTime?
   descricao       String?
   criadoEm        DateTime     @default(now())
+
+  @@index([tenantId, empresaId, contratoId])
+}
+
+/// Preferências do módulo Contratos por empresa (hoje: para onde vai o aviso de vencimento).
+model ContratosConfig {
+  id               String   @id @default(cuid())
+  tenantId         String
+  empresaId        String   @unique
+  /// WhatsApp (com DDD) que recebe o aviso de vencimento; vazio = só o sino do ERP.
+  whatsappTelefone String?
+  atualizadoEm     DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+/// Arquivo anexado ao contrato (PDF do contrato, aditivo, empenho, edital, ata). Guardado no
+/// próprio banco (bytea, até 10 MB) — o projeto não tem storage de objetos.
+model ContratoAnexo {
+  id            String       @id @default(cuid())
+  tenantId      String
+  empresaId     String
+  contratoId    String
+  contrato      ObraContrato @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  /// CONTRATO | ADITIVO | EMPENHO | EDITAL | ATA | OUTRO
+  tipoDocumento String       @default("CONTRATO")
+  nome          String
+  mimeType      String
+  tamanho       Int
+  sha256        String
+  conteudo      Bytes
+  enviadoPorId  String?
+  criadoEm      DateTime     @default(now())
 
   @@index([tenantId, empresaId, contratoId])
 }

@@ -485,6 +485,8 @@ export type FiscalDocumentLinks = {
   /** Reenvio: id de uma nota anterior rejeitada/erro a reaproveitar (em vez de criar nova). */
   retryNotaId?: string | null;
   usuarioId?: string | null;
+  /** Contrato (licitação/obra) ao qual a nota é faturada: entra no faturado do contrato. */
+  obraContratoId?: string | null;
 };
 
 /**
@@ -626,6 +628,18 @@ export async function emitFiscalDocument(
   // Persistir o provedor correto em `nota.provedor` garante que cancelamento/correção/download
   // (que resolvem o provider por `nota.provedor`) usem a mesma implementação que emitiu a nota.
   const provedorNota = modelo === "NFSE" ? config.providerServicos : config.provider;
+  // Contrato informado na emissão: precisa ser desta empresa (nunca confiar só no id do cliente).
+  let obraContratoId: string | null = null;
+  if (links.obraContratoId) {
+    const contrato = await prisma.obraContrato.findFirst({
+      where: { id: links.obraContratoId, tenantId: scope.tenantId, empresaId: scope.empresaId },
+      select: { id: true, ativo: true, numero: true }
+    });
+    if (!contrato) throw new Error("Contrato informado não encontrado nesta empresa.");
+    if (!contrato.ativo) throw new Error(`O contrato ${contrato.numero} está encerrado; reative-o para faturar nele.`);
+    obraContratoId = contrato.id;
+  }
+
   const notaScalarData = {
     modelo,
     finalidade: document.finalidade,
@@ -635,6 +649,7 @@ export async function emitFiscalDocument(
     clienteId: links.clienteId ?? null,
     pedidoVendaId: links.pedidoVendaId ?? null,
     ordemServicoId: links.ordemServicoId ?? null,
+    obraContratoId,
     notaOrigemId: links.notaOrigemId ?? null,
     chaveReferenciada: document.chaveReferenciada ?? null,
     destinatarioNome: document.destinatario.nome,

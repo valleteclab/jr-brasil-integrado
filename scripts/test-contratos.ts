@@ -10,7 +10,8 @@
  * Uso: npx tsx scripts/test-contratos.ts   (sem DATABASE_URL roda só a parte 1)
  */
 import assert from "node:assert/strict";
-import { calcularIndicadores } from "../src/domains/contratos/contratos-use-cases";
+import { calcularIndicadores, tipoDoArquivo } from "../src/domains/contratos/contratos-use-cases";
+import { deveAvisar, marcoAtual, marcosDoContrato } from "../src/domains/contratos/contratos-avisos";
 
 const d = (s: string) => new Date(`${s}T12:00:00.000Z`);
 
@@ -63,6 +64,26 @@ function testarCalculo() {
   const quase = calcularIndicadores({ ...base, valorGlobal: 60_000, empenhos: [] }, hoje);
   assert.ok(quase.alertas.some((a) => /executado/.test(a)), "≥ 90% executado avisa");
   console.log("OK cálculo: vigência, aditivos, empenho, faturado/recebido, situação e alertas");
+
+  // Marcos de aviso: prazo do contrato, 30, 15, 7, no dia e vencido; cada um avisa uma vez.
+  assert.deepEqual(marcosDoContrato(60), [60, 30, 15, 7, 0]);
+  assert.deepEqual(marcosDoContrato(20), [20, 15, 7, 0]);
+  assert.equal(marcoAtual(61, 60), null);
+  assert.equal(marcoAtual(60, 60), 60);
+  assert.equal(marcoAtual(45, 60), 60);
+  assert.equal(marcoAtual(29, 60), 30);
+  assert.equal(marcoAtual(0, 60), 0);
+  assert.equal(marcoAtual(-3, 60), -1);
+  assert.equal(deveAvisar(60, null), true);
+  assert.equal(deveAvisar(60, 60), false, "mesmo marco não repete");
+  assert.equal(deveAvisar(30, 60), true);
+  assert.equal(deveAvisar(-1, 0), true);
+  assert.equal(deveAvisar(null, null), false);
+
+  assert.equal(tipoDoArquivo(Buffer.from("%PDF-1.7\n")), "application/pdf");
+  assert.equal(tipoDoArquivo(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), "image/jpeg");
+  assert.equal(tipoDoArquivo(Buffer.from("<html>")), null);
+  console.log("OK avisos (marcos) e tipo de arquivo");
 }
 
 async function testarBanco() {
@@ -149,6 +170,45 @@ async function testarBanco() {
     det = await ct.detalheContrato(scope, criado.id, d("2026-12-10"));
     assert.equal(det.faturado, 30000);
     assert.equal(det.sugestoes.length, 1);
+
+    // Anexos: só PDF/imagem de verdade, sem duplicar, isolado por empresa.
+    const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+    await assert.rejects(ct.anexarArquivo(scope, criado.id, { nome: "x.pdf", buffer: Buffer.from("<script>") }), /Envie um PDF/);
+    const anexo = await ct.anexarArquivo(scope, criado.id, { nome: "contrato 012.pdf", buffer: pdf, tipoDocumento: "CONTRATO" });
+    assert.equal(anexo.mimeType, "application/pdf");
+    await assert.rejects(ct.anexarArquivo(scope, criado.id, { nome: "copia.pdf", buffer: pdf }), /já está anexado/);
+    await assert.rejects(ct.baixarAnexo(outro, criado.id, anexo.id), /não encontrado/);
+    assert.equal((await ct.baixarAnexo(scope, criado.id, anexo.id)).conteudo.length, pdf.length);
+    assert.equal((await ct.detalheContrato(scope, criado.id)).anexos.length, 1);
+    await ct.excluirItemContrato(scope, criado.id, "anexo", anexo.id);
+    assert.equal((await ct.detalheContrato(scope, criado.id)).anexos.length, 0);
+
+    // Avisos de vencimento: vence em 21 dias (marco 30), não repete, vencido avisa de novo,
+    // prorrogação zera e o sino recebe a notificação.
+    const av = await import("../src/domains/contratos/contratos-avisos");
+    const conta = () => prisma.notificacao.count({ where: { ...scope, tipo: "CONTRATO_VENCIMENTO" } });
+    const antes = await conta();
+    let enviados = await av.avisarVencimentosEmpresa(scope, new Date("2026-12-10T15:00:00Z"));
+    const meu = enviados.find((a) => a.contratoId === criado.id);
+    assert.equal(meu?.marco, 30);
+    assert.equal(meu?.dias, 21);
+    enviados = await av.avisarVencimentosEmpresa(scope, new Date("2026-12-11T15:00:00Z"));
+    assert.ok(!enviados.some((a) => a.contratoId === criado.id), "mesmo marco não repete");
+    enviados = await av.avisarVencimentosEmpresa(scope, new Date("2027-01-02T15:00:00Z"));
+    assert.equal(enviados.find((a) => a.contratoId === criado.id)?.marco, -1);
+    await ct.adicionarAditivo(scope, criado.id, { numero: "2º TA", tipo: "PRAZO", dataAssinatura: "2026-12-20", novaVigenciaFim: "2027-12-31" });
+    enviados = await av.avisarVencimentosEmpresa(scope, new Date("2027-01-02T15:00:00Z"));
+    assert.ok(!enviados.some((a) => a.contratoId === criado.id), "prorrogado: sem aviso");
+    assert.equal((await prisma.obraContrato.findFirst({ where: { id: criado.id } }))?.avisoVencimentoMarco, null);
+    const usuariosFiscal = await prisma.usuarioVinculo.count({ where: { ...scope, ativo: true } });
+    if (usuariosFiscal) assert.ok((await conta()) > antes, "notificação no sino");
+
+    // Módulo não liberado para o cliente: o guard das rotas bloqueia.
+    const { moduloLiberado } = await import("../src/lib/auth/tenant-features");
+    const flagAntes = (await prisma.tenant.findUnique({ where: { id: scope.tenantId }, select: { contratosHabilitado: true } }))?.contratosHabilitado;
+    await prisma.tenant.update({ where: { id: scope.tenantId }, data: { contratosHabilitado: false } });
+    assert.equal(await moduloLiberado(scope, "contratosHabilitado"), false);
+    await prisma.tenant.update({ where: { id: scope.tenantId }, data: { contratosHabilitado: flagAntes ?? false } });
     console.log("OK banco: cadastro, sugestão e vínculo de notas, aditivo, empenho, faturado/recebido, isolamento");
   } finally {
     if (notas.length) {
@@ -157,6 +217,7 @@ async function testarBanco() {
     }
     if (contratoId) {
       await prisma.auditoria.deleteMany({ where: { ...scope, entidade: "ObraContrato", entidadeId: contratoId } });
+      await prisma.notificacao.deleteMany({ where: { ...scope, tipo: "CONTRATO_VENCIMENTO", mensagem: { contains: numero } } });
       await prisma.obraContrato.deleteMany({ where: { ...scope, id: contratoId } });
     }
     await prisma.$disconnect();

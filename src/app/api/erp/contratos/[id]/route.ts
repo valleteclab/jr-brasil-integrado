@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
-import { getDevelopmentTenantScope } from "@/lib/auth/dev-session";
-import { getSession, requireModulo } from "@/lib/auth/session";
-import { authErrorStatus } from "@/lib/auth/http";
-import { ContratoError, detalheContrato, salvarContrato, type SalvarContratoInput } from "@/domains/contratos/contratos-use-cases";
+import { escopoContratos, statusErroContrato } from "@/domains/contratos/contratos-guard";
+import { detalheContrato, salvarContrato, type SalvarContratoInput } from "@/domains/contratos/contratos-use-cases";
 
 type Ctx = { params: { id: string } };
 
@@ -11,12 +9,11 @@ type Ctx = { params: { id: string } };
 // autorizadas do mesmo cliente/CNPJ ainda sem contrato, para vincular. Somente leitura.
 export async function GET(_request: Request, { params }: Ctx) {
   try {
-    await requireModulo("fiscal");
-    const scope = await getDevelopmentTenantScope();
+    const { scope } = await escopoContratos();
     return NextResponse.json({ contrato: await detalheContrato(scope, params.id) });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao carregar o contrato.";
-    return NextResponse.json({ error: message }, { status: authErrorStatus(error, error instanceof ContratoError ? 404 : 500) });
+    return NextResponse.json({ error: message }, { status: statusErroContrato(error, 404) });
   }
 }
 
@@ -24,14 +21,12 @@ export async function GET(_request: Request, { params }: Ctx) {
 // contrato (sai dos alertas de vencimento).
 export async function PUT(request: Request, { params }: Ctx) {
   try {
-    await requireModulo("fiscal");
-    const scope = await getDevelopmentTenantScope();
-    const session = await getSession();
+    const { scope, usuarioId } = await escopoContratos();
     const body = (await request.json().catch(() => ({}))) as SalvarContratoInput;
-    const contrato = await salvarContrato(scope, { ...body, id: params.id }, session?.usuarioId);
+    const contrato = await salvarContrato(scope, { ...body, id: params.id }, usuarioId);
     return NextResponse.json({ contrato });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao salvar o contrato.";
-    return NextResponse.json({ error: message }, { status: authErrorStatus(error, error instanceof ContratoError ? 400 : 500) });
+    return NextResponse.json({ error: message }, { status: statusErroContrato(error) });
   }
 }

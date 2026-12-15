@@ -131,6 +131,7 @@ export default async function AdminClienteDetalhePage({ params }: { params: { id
             <ModuloToggle clienteId={cliente.id} flag="fiscalHabilitado" habilitado={cliente.features.fiscalHabilitado} label="Notas fiscais" descricao="NF-e emitidas e ações fiscais (/erp/fiscal)." />
             <ModuloToggle clienteId={cliente.id} flag="gastosHabilitado" habilitado={cliente.features.gastosHabilitado} label="Gastos (cupom)" descricao="Lançamento de gastos por foto do cupom (/erp/gastos)." />
             <ModuloToggle clienteId={cliente.id} flag="agenteOperadorHabilitado" habilitado={cliente.features.agenteOperadorHabilitado} label="Agente operador" descricao="Rotinas automáticas: dá entrada nas NF-e recebidas e avisa no painel/WhatsApp. Liberado aqui, o admin do cliente ainda liga o agente em /erp/agente-operador." />
+            <ModuloToggle clienteId={cliente.id} flag="contratosHabilitado" habilitado={cliente.features.contratosHabilitado} label="Contratos e licitações" descricao="Contratos com órgãos/clientes: vigência, aditivos, empenhos, notas faturadas, PDF do contrato e aviso de vencimento no sino/WhatsApp (/erp/contratos)." />
           </div>
 
           <div>

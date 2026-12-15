@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ContratosWorkspace } from "@/components/erp/ContratosWorkspace";
 import { listarContratos } from "@/domains/contratos/contratos-use-cases";
+import { lerConfigContratos } from "@/domains/contratos/contratos-avisos";
 import { prisma } from "@/lib/db/prisma";
 import { getDevelopmentTenantScope, scopedByTenantCompany } from "@/lib/auth/dev-session";
 import { ModuloBloqueado } from "@/components/erp/ModuloBloqueado";
@@ -10,11 +11,12 @@ export const dynamic = "force-dynamic";
 
 /** Contratos (licitações): vigência, aditivos, empenhos e notas emitidas contra cada contrato. */
 export default async function ContratosPage() {
-  if (!(await moduloLiberadoNoScope("fiscalHabilitado"))) return <ModuloBloqueado titulo="Fiscal indisponível" />;
+  if (!(await moduloLiberadoNoScope("contratosHabilitado"))) return <ModuloBloqueado titulo="Contratos indisponível" />;
 
   const scope = await getDevelopmentTenantScope();
-  const [contratos, clientes] = await Promise.all([
+  const [contratos, config, clientes] = await Promise.all([
     listarContratos(scope),
+    lerConfigContratos(scope),
     prisma.cliente.findMany({
       where: scopedByTenantCompany(scope),
       orderBy: { razaoSocial: "asc" },
@@ -32,7 +34,7 @@ export default async function ContratosPage() {
           do empenho, o que já foi recebido e quais contratos estão para vencer.
         </p>
       </PageHeader>
-      <ContratosWorkspace contratos={contratos} clientes={clientes.map((c) => ({ id: c.id, nome: c.razaoSocial, documento: c.documento }))} />
+      <ContratosWorkspace contratos={contratos} clientes={clientes.map((c) => ({ id: c.id, nome: c.razaoSocial, documento: c.documento }))} whatsappAviso={config.whatsappTelefone} />
     </>
   );
 }
