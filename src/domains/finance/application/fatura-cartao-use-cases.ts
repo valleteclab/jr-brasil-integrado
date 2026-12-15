@@ -122,6 +122,52 @@ export async function lancarCompraNoCartao(
 }
 
 /**
+ * Desfaz uma compra no cartão: tira da fatura as linhas daquela conta a pagar que somam o valor
+ * estornado e abate o total. É o inverso de `lancarCompraNoCartao`.
+ *
+ * Existia só a ida: estornar a baixa de uma conta paga no cartão devolvia o saldo, mas a compra
+ * continuava na fatura — e a fatura do sistema passava a cobrar algo que não foi comprado.
+ * Fatura já fechada não muda: ela virou conta a pagar, e alterá-la deixaria as duas divergentes.
+ */
+export async function retirarCompraDoCartao(
+  tx: Prisma.TransactionClient,
+  scope: TenantScope,
+  input: { cartaoId: string; contaPagarId: string; valor: number }
+): Promise<{ retirado: number }> {
+  const linhas = await tx.lancamentoFaturaCartao.findMany({
+    where: { ...scopedByTenantCompany(scope), contaPagarId: input.contaPagarId, fatura: { contaBancariaId: input.cartaoId } },
+    select: { id: true, valor: true, faturaCartaoId: true, fatura: { select: { status: true, competencia: true } } },
+    orderBy: { criadoEm: "desc" }
+  });
+  // Compra lançada antes de existir o controle de fatura: não há linha a tirar.
+  if (!linhas.length) return { retirado: 0 };
+
+  const alvo = Math.round(input.valor * 100);
+  const exata = linhas.find((l) => Math.round(Number(l.valor) * 100) === alvo);
+  const somaTodas = linhas.reduce((s, l) => s + Math.round(Number(l.valor) * 100), 0);
+  // Estorno parcial tira a linha de mesmo valor; estorno total (ou parcelado) tira todas.
+  const remover = exata ? [exata] : somaTodas === alvo ? linhas : [];
+  if (!remover.length) {
+    throw new FaturaCartaoError(
+      "Não foi possível identificar na fatura do cartão a compra correspondente a este estorno. Ajuste a fatura manualmente."
+    );
+  }
+  const fechada = remover.find((l) => l.fatura.status !== "ABERTA");
+  if (fechada) {
+    throw new FaturaCartaoError(
+      `A fatura ${rotuloCompetencia(fechada.fatura.competencia)} já está fechada — reabra a fatura antes de estornar esta baixa.`
+    );
+  }
+  let retirado = 0;
+  for (const linha of remover) {
+    await tx.lancamentoFaturaCartao.delete({ where: { id: linha.id } });
+    await tx.faturaCartao.update({ where: { id: linha.faturaCartaoId }, data: { valorTotal: { decrement: Number(linha.valor) } } });
+    retirado += Number(linha.valor);
+  }
+  return { retirado };
+}
+
+/**
  * Fecha a fatura e gera a conta a pagar do vencimento. É o passo que transforma "dívida do
  * cartão" em "boleto a pagar", e é ele que faz o dinheiro sair do banco na data certa.
  */

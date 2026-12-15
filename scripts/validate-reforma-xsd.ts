@@ -52,7 +52,13 @@ const input: EmitInput = {
   }]
 } as unknown as EmitInput;
 
-const { xml } = buildNfeXml(input);
+// CONTINGENCIA=1 gera a nota em contingência SVC-RS (tpEmis 7 + dhCont + xJust), para validar o XSD.
+const { xml } = buildNfeXml(
+  input,
+  process.env.CONTINGENCIA === "1"
+    ? { contingencia: { tpEmis: "7", dhCont: "2026-12-14T12:30:05-03:00", xJust: "SEFAZ BA indisponivel - teste de contingencia SVC-RS" } }
+    : undefined
+);
 const { privateKeyPem, certPem } = selfSigned();
 const signed = signNfe(xml, privateKeyPem, certPem);
 // Saída fora do repo (scratchpad). Valide com:

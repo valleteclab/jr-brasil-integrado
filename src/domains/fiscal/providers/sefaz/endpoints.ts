@@ -190,6 +190,24 @@ export function resolveNfceEndpoints(uf: string, ambiente: AmbienteFiscal): Sefa
   );
 }
 
+// --------------------------------------------------------------------------------------------------
+// Contingência SVC da NF-e 55 — Sefaz Virtual de Contingência, usada quando a autorizadora da UF cai.
+// Cada UF tem a SUA SVC: SVC-RS (tpEmis 7) atende AM, BA, GO, MA, MS, MT, PE e PR; as demais UFs
+// usam a SVC-AN (tpEmis 6), ainda não implementada. A SVC-RS fica no mesmo host da SVRS.
+// Só aceita notas enquanto a SEFAZ de origem mantém a contingência ATIVADA (senão: cStat 114).
+const UF_SVC_RS = new Set(["AM", "BA", "GO", "MA", "MS", "MT", "PE", "PR"]);
+
+export function resolveSvcEndpoints(
+  uf: string,
+  ambiente: AmbienteFiscal
+): { nome: "SVC-RS"; tpEmis: "7"; endpoints: SefazEndpoints } | null {
+  const sigla = (uf ?? "").trim().toUpperCase();
+  if (UF_SVC_RS.has(sigla)) {
+    return { nome: "SVC-RS", tpEmis: "7", endpoints: ambiente === "PRODUCAO" ? SVRS_PROD : SVRS_HOM };
+  }
+  return null;
+}
+
 export function cUFFromUF(uf: string): string {
   const code = CODIGO_UF[(uf ?? "").trim().toUpperCase()];
   if (!code) throw new Error(`UF inválida para cUF: "${uf}".`);

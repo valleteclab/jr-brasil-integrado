@@ -289,7 +289,10 @@ function ibsCbsItemXml(taxes: ItemTaxResult | undefined) {
   return { xml, vBC, vIBSUF, vIBSMun, vIBS, vCBS };
 }
 
-export function buildNfeXml(input: EmitInput): BuildNfeResult {
+/** Emissão em contingência SVC (só NF-e 55): tpEmis 6 (SVC-AN) ou 7 (SVC-RS), com data e motivo. */
+export type ContingenciaSvc = { tpEmis: "6" | "7"; dhCont: string; xJust: string };
+
+export function buildNfeXml(input: EmitInput, opts?: { contingencia?: ContingenciaSvc }): BuildNfeResult {
   const e = input.emitter;
   const doc = input.document;
   const isNfce = doc.modelo === "NFCE";
@@ -302,7 +305,9 @@ export function buildNfeXml(input: EmitInput): BuildNfeResult {
   const serie = String(Number(doc.serie) || 1);
   const nNF = input.numero;
   const mod = isNfce ? "65" : "55";
-  const tpEmis = "1";
+  // tpEmis entra na CHAVE: a mesma nota em contingência tem chave diferente da emissão normal.
+  const contingencia = !isNfce ? opts?.contingencia : undefined;
+  const tpEmis = contingencia?.tpEmis ?? "1";
 
   const dhEmi = dhEmiBrasilia();
   const cNF = deterministicCNF(e.cnpj, mod, serie, String(nNF));
@@ -329,6 +334,8 @@ export function buildNfeXml(input: EmitInput): BuildNfeResult {
     `<cMunFG>${cMunFG}</cMunFG><tpImp>${isNfce ? "4" : "1"}</tpImp><tpEmis>${tpEmis}</tpEmis><cDV>${cDV}</cDV>` +
     `<tpAmb>${tpAmb}</tpAmb><finNFe>${finNFe(doc.finalidade)}</finNFe>` +
     `<indFinal>${indFinal}</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>ERP-1.0</verProc>` +
+    // Contingência: dhCont + xJust vêm logo após verProc e antes de NFref (ordem do XSD).
+    (contingencia ? `<dhCont>${contingencia.dhCont}</dhCont>${tag("xJust", esc(contingencia.xJust))}` : "") +
     (refChave.length === 44 ? `<NFref><refNFe>${refChave}</refNFe></NFref>` : "") +
     `</ide>`;
 
