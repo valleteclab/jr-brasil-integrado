@@ -290,10 +290,13 @@ export function parseNfse(nfseXml: string): DanfseData {
 function comCodigo(cod: string, label: string): string {
   return cod ? `${cod} - ${label}` : "";
 }
+// cStat do infNFSe (leiaute nacional): diz COMO a nota foi gerada, não se está cancelada — o
+// cancelamento é um evento à parte. 101 é a nota que SUBSTITUI outra (era impresso como "Cancelada").
 function situacaoLabel(cStat: string): string {
   if (cStat === "100") return comCodigo(cStat, "NFS-e Gerada");
-  if (cStat === "101") return comCodigo(cStat, "NFS-e Cancelada");
-  if (cStat === "102") return comCodigo(cStat, "NFS-e Substituída");
+  if (cStat === "101") return comCodigo(cStat, "NFS-e de Substituição Gerada");
+  if (cStat === "102") return comCodigo(cStat, "NFS-e de Decisão Judicial");
+  if (cStat === "103") return comCodigo(cStat, "NFS-e Avulsa");
   return cStat || "";
 }
 function ambGerLabel(cod: string): string {
