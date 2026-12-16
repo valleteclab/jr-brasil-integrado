@@ -5,7 +5,8 @@ import { authErrorStatus } from "@/lib/auth/http";
 import { emitServiceInvoiceAvulsa, StandaloneEmissionError } from "@/domains/fiscal/application/standalone-emission-use-cases";
 
 // Emite NFS-e avulsa (Sistema Nacional/Prefeitura) sem ordem de servico. Corpo: receiver, servicos[]
-// (descricao, valor, codigo LC 116), aliquotaIss, deducoes, retencoes, obra, substituicao, retryNotaId.
+// (descricao, valor, codigo LC 116), aliquotaIss, deducoes, retencoes, obra, substituicao, retryNotaId,
+// contratoId (contrato/licitação ao qual a nota é faturada; ver /api/erp/contratos).
 // Autorizada e irreversivel; em substituicao marca a NFS-e original como SUBSTITUIDA.
 export async function POST(request: Request) {
   try {

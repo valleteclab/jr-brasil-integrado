@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { runDistribuicaoCron } from "@/lib/services/nfe-distribution";
+import { rodarAvisosContratos } from "@/domains/contratos/contratos-avisos";
 
 // Disparado por um agendador externo (crontab da VPS) a cada ~1h. NÃO usa sessão: é protegido por
 // um segredo compartilhado (CRON_SECRET) no header `x-cron-secret` ou na query `?secret=`.
@@ -24,7 +25,9 @@ async function handle(request: Request) {
     // ?reset=1 força um re-sync do NSU 0 (re-baixa o histórico com a data de emissão correta).
     const fromStart = url.searchParams.get("reset") === "1";
     const result = await runDistribuicaoCron({ mesesHistorico: meses, fromStart });
-    return NextResponse.json({ ok: true, ...result });
+    // Pega carona no mesmo agendamento: aviso de vencimento dos contratos (idempotente por marco).
+    const contratos = await rodarAvisosContratos().catch((e) => ({ erro: e instanceof Error ? e.message : String(e) }));
+    return NextResponse.json({ ok: true, ...result, contratos });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Falha na sincronização da distribuição.";
     return NextResponse.json({ error: message }, { status: 500 });
