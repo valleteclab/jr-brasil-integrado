@@ -37,22 +37,39 @@ export function ContratoSelect({
   documento?: string | null;
   valorNota?: number;
 }) {
+  // null = carregando ou módulo indisponível (desligado para o cliente / sem permissão): não mostra nada.
   const [contratos, setContratos] = useState<ContratoOpcao[] | null>(null);
 
   useEffect(() => {
     let vivo = true;
     fetch("/api/erp/contratos")
-      .then((r) => (r.ok ? r.json() : { contratos: [] }))
-      .then((d: { contratos?: ContratoOpcao[] }) => {
-        if (vivo) setContratos((d.contratos ?? []).filter((c) => c.ativo));
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { contratos?: ContratoOpcao[] } | null) => {
+        if (vivo && d) setContratos((d.contratos ?? []).filter((c) => c.ativo));
       })
-      .catch(() => vivo && setContratos([]));
+      .catch(() => undefined);
     return () => {
       vivo = false;
     };
   }, []);
 
-  if (!contratos || contratos.length === 0) return null;
+  if (!contratos) return null;
+  // Módulo ligado mas sem contrato ativo: mostra o campo com o caminho para cadastrar, em vez de
+  // sumir (parecia que a emissão não tinha a opção de contrato).
+  if (contratos.length === 0) {
+    return (
+      <label className="full">
+        Contrato / licitação (opcional)
+        <select disabled value="">
+          <option value="">Nenhum contrato ativo cadastrado</option>
+        </select>
+        <small className="block-muted">
+          Para faturar em um contrato, cadastre-o antes em{" "}
+          <a href="/erp/contratos" target="_blank" rel="noreferrer">Contratos / licitações</a> e volte para esta tela.
+        </small>
+      </label>
+    );
+  }
 
   const doc = (documento ?? "").replace(/\D/g, "");
   const doTomador = (c: ContratoOpcao) => Boolean((clienteId && c.clienteId === clienteId) || (doc && c.documento === doc));
