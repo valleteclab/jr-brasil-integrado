@@ -169,6 +169,16 @@ function buildDpsXml(input: EmitInput, ctx: ProviderContext): { xml: string; id:
   const regApTribSN =
     opSimpNac === "3" ? (e.regime === "SIMPLES_EXCESSO_SUBLIMITE" ? "2" : "1") : "";
 
+  // Optante ME/EPP com ISS RETIDO: a alíquota é a da faixa do Simples (depende do RBT12 da empresa),
+  // que a SEFIN não conhece — o emitente informa (LC 123, art. 21, §4º). Sem ela o tomador retém
+  // pela alíquota máxima, por isso a emissão não segue sem. Nos demais casos a alíquota vem
+  // parametrizada do município e o pAliq não vai.
+  const aliqIssInformada = input.computed.find((c) => c.taxes.aliquotaIss > 0)?.taxes.aliquotaIss ?? 0;
+  if (issRetido && regApTribSN === "1" && !(aliqIssInformada > 0)) {
+    throw new Error("ISS retido de empresa do Simples Nacional: informe a alíquota de ISS da faixa do Simples (entre 2% e 5%).");
+  }
+  const pAliq = issRetido && regApTribSN === "1" ? `<pAliq>${aliqIssInformada.toFixed(2)}</pAliq>` : "";
+
   // SUBSTITUIÇÃO: quando o documento aponta uma NFS-e a substituir, emite-se a nova DPS com o grupo
   // <subst> (chave substituída + motivo). A SEFIN cancela a anterior por substituição e gera a nova.
   const sub = doc.substituicao;
@@ -220,7 +230,7 @@ function buildDpsXml(input: EmitInput, ctx: ProviderContext): { xml: string; id:
       `<serv><locPrest><cLocPrestacao>${cLocPrestacao}</cLocPrestacao></locPrest>` +
         `<cServ><cTribNac>${cTribNacFinal}</cTribNac>${cTribMun ? `<cTribMun>${cTribMun}</cTribMun>` : noDf ? `<cTribMun>${cTribNacFinal}</cTribMun>` : ""}<xDescServ>${esc(xDescServ)}</xDescServ>${cNBS.length === 9 ? `<cNBS>${cNBS}</cNBS>` : ""}</cServ>${obra}</serv>` +
       `<valores><vServPrest><vServ>${vServ}</vServ></vServPrest>` +
-        `<trib><tribMun><tribISSQN>${tribIssqn}</tribISSQN>${tribIssqn === "2" ? `<tpImunidade>0</tpImunidade>` : ""}<tpRetISSQN>${issRetido ? "2" : "1"}</tpRetISSQN></tribMun>` +
+        `<trib><tribMun><tribISSQN>${tribIssqn}</tribISSQN>${tribIssqn === "2" ? `<tpImunidade>0</tpImunidade>` : ""}<tpRetISSQN>${issRetido ? "2" : "1"}</tpRetISSQN>${pAliq}</tribMun>` +
         tribFed +
         `<totTrib><vTotTrib><vTotTribFed>${vTotFed}</vTotTribFed><vTotTribEst>0.00</vTotTribEst><vTotTribMun>${vISSQN}</vTotTribMun></vTotTrib></totTrib>` +
         `</trib></valores>` +
