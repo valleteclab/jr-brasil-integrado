@@ -358,7 +358,11 @@ function cel(label: string, value: string, flex = 1, extra = ""): string {
   return `<div class="c" style="flex:${flex}"><span class="lb">${escHtml(label)}</span><span class="vl ${extra}">${escHtml(value) || "&nbsp;"}</span></div>`;
 }
 
-export type DanfseOptions = { logoDataUrl?: string | null };
+/**
+ * situacao: o cancelamento/substituição da NFS-e é um EVENTO à parte — o XML da nota continua igual.
+ * Quem gera o documento informa a situação atual (do nosso banco) para o DANFSE não sair "limpo".
+ */
+export type DanfseOptions = { logoDataUrl?: string | null; situacao?: "CANCELADA" | "SUBSTITUIDA" | null };
 
 function renderHtml(d: DanfseData, opts?: DanfseOptions): string {
   const v = d.valores;
@@ -366,6 +370,10 @@ function renderHtml(d: DanfseData, opts?: DanfseOptions): string {
     d.tpAmb === "2"
       ? `<div class="homolog">AMBIENTE DE HOMOLOGAÇÃO — NFS-e SEM VALOR FISCAL</div>`
       : "";
+  const situacaoAtual = opts?.situacao === "CANCELADA" ? "NFS-e CANCELADA" : opts?.situacao === "SUBSTITUIDA" ? "NFS-e SUBSTITUÍDA" : "";
+  const marca = situacaoAtual
+    ? `<div class="situacao">${situacaoAtual} — SEM VALOR FISCAL</div><div class="marca-dagua">${opts?.situacao === "CANCELADA" ? "CANCELADA" : "SUBSTITUÍDA"}</div>`
+    : "";
   const cTribNacFmt = d.serv.cTribNac
     ? `${d.serv.cTribNac.replace(/(\d{2})(\d{2})(\d{2})/, "$1.$2.$3")}${d.serv.xTribNac ? ` - ${d.serv.xTribNac}` : ""}`
     : "";
@@ -446,6 +454,9 @@ function renderHtml(d: DanfseData, opts?: DanfseOptions): string {
   .chv { font-family: Arial, Helvetica, sans-serif; font-weight: 700; font-size: 10.5px; letter-spacing: .3px; }
   .descr { min-height: 88mm; }
   .homolog { text-align: center; font-family: Arial; font-weight: 800; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 3px; letter-spacing: 1px; font-size: 9px; }
+  .doc { position: relative; }
+  .situacao { text-align: center; font-family: Arial; font-weight: 800; color: #c00; border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 4px; letter-spacing: 1px; font-size: 11px; }
+  .marca-dagua { position: absolute; top: 38%; left: 0; right: 0; text-align: center; transform: rotate(-30deg); font-family: Arial; font-weight: 900; font-size: 64px; letter-spacing: 6px; color: rgba(200, 0, 0, .22); border: 6px solid rgba(200, 0, 0, .22); padding: 6px 0; pointer-events: none; z-index: 5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .logo-emit { max-height: 26px; max-width: 80px; float: right; margin: 1px 2px; }
   .toolbar { text-align: center; padding: 10px; background: #fff; border-bottom: 1px solid #ddd; font-family: Arial; }
   .toolbar button { font-size: 13px; font-weight: 700; padding: 8px 18px; cursor: pointer; border: 0; border-radius: 5px; background: #2f9a48; color: #fff; }
@@ -468,6 +479,7 @@ function renderHtml(d: DanfseData, opts?: DanfseOptions): string {
     </div>
   </div>
   ${homolog}
+  ${marca}
 
   <div class="keywrap">
     <div class="keyleft">
@@ -483,7 +495,7 @@ function renderHtml(d: DanfseData, opts?: DanfseOptions): string {
         ${cel("Data/Hora da emissão da DPS", dhFmt(d.dhEmi), 1.3)}
       </div>
       <div class="row">
-        ${cel("Situação da NFS-e", situacaoLabel(d.cStat))}
+        ${cel("Situação da NFS-e", situacaoAtual ? `${situacaoLabel(d.cStat)} · ${situacaoAtual}` : situacaoLabel(d.cStat))}
         ${cel("Ambiente Gerador da NFS-e", ambGerLabel(d.ambGer))}
         ${cel("Versão da Aplicação", d.verAplic, 1.3)}
       </div>

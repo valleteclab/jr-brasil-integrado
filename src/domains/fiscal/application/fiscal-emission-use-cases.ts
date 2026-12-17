@@ -1153,8 +1153,8 @@ export async function downloadNotaFiscalDocumento(
   if (!nota.providerRef) {
     throw new Error("A nota ainda não possui referência no provedor (não foi transmitida).");
   }
-  if (nota.status !== "AUTORIZADA" && nota.status !== "CANCELADA") {
-    throw new Error("Só é possível baixar PDF/XML de notas autorizadas ou canceladas.");
+  if (nota.status !== "AUTORIZADA" && nota.status !== "CANCELADA" && nota.status !== "SUBSTITUIDA") {
+    throw new Error("Só é possível baixar PDF/XML de notas autorizadas, canceladas ou substituídas.");
   }
 
   // SEFAZ (NF-e direto): o XML autorizado (nfeProc) já está salvo localmente em nota.xml — o XML é
@@ -1186,7 +1186,7 @@ export async function downloadNotaFiscalDocumento(
 
   const result = await provider.downloadDocument(
     kind,
-    { providerRef: nota.providerRef, modelo: nota.modelo },
+    { providerRef: nota.providerRef, modelo: nota.modelo, status: nota.status },
     {
       // O documento sai do ambiente em que a NOTA foi emitida (não o ambiente ATUAL da empresa):
       // uma nota de produção sempre baixa do ADN/SEFIN de produção, mesmo se a empresa hoje está em

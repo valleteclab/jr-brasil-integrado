@@ -155,7 +155,8 @@ export interface FiscalProvider {
    */
   downloadDocument?(
     kind: "pdf" | "xml",
-    ref: { providerRef: string; modelo: ModeloFiscal },
+    /** status: situação atual da nota no ERP — cancelamento/substituição não mudam o XML autorizado. */
+    ref: { providerRef: string; modelo: ModeloFiscal; status?: StatusNotaFiscal },
     ctx: ProviderContext
   ): Promise<{ ok: boolean; contentType: string; body: Buffer; filename: string; error?: string }>;
 }

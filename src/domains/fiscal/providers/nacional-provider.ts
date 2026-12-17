@@ -769,7 +769,7 @@ export class NacionalFiscalProvider implements FiscalProvider {
    */
   async downloadDocument(
     kind: "pdf" | "xml",
-    ref: { providerRef: string; modelo: import("@prisma/client").ModeloFiscal },
+    ref: { providerRef: string; modelo: import("@prisma/client").ModeloFiscal; status?: import("@prisma/client").StatusNotaFiscal },
     ctx: ProviderContext
   ): Promise<{ ok: boolean; contentType: string; body: Buffer; filename: string; error?: string }> {
     const fail = (error: string) => ({ ok: false, contentType: "", body: Buffer.alloc(0), filename: "", error });
@@ -778,6 +778,15 @@ export class NacionalFiscalProvider implements FiscalProvider {
       return fail("Certificado A1 não disponível para consultar a NFS-e nacional.");
     }
     const cert = { pfx: ctx.certificado.pfx, senha: ctx.certificado.senha };
+
+    // Nota CANCELADA/SUBSTITUÍDA: o XML (e o PDF do ADN) continuam iguais aos da autorização — o
+    // cancelamento é um evento à parte. Servimos o nosso DANFSE com a situação e a marca d'água,
+    // para o PDF baixado depois do cancelamento não parecer uma nota válida.
+    if (kind === "pdf" && (ref.status === "CANCELADA" || ref.status === "SUBSTITUIDA")) {
+      const xml = await this.fetchNfseXml(chave, cert, ctx.ambiente);
+      if (!xml) return fail("Não foi possível obter o XML da NFS-e na SEFIN para gerar o DANFSE.");
+      return { ok: true, ...buildDanfse(xml, { logoDataUrl: ctx.logoDataUrl, situacao: ref.status }) };
+    }
 
     if (kind === "pdf") {
       // 0) Nota COM IBS/CBS (Reforma Tributária): o DANFSE do ADN está em desativação e não
