@@ -640,6 +640,7 @@ export async function emitFiscalDocument(
     obraContratoId = contrato.id;
   }
 
+  const issRetidoValor = document.retencoes?.issRetido ? totals.valorIss : 0;
   const notaScalarData = {
     modelo,
     finalidade: document.finalidade,
@@ -678,8 +679,10 @@ export async function emitFiscalDocument(
     valorCofinsRetido: document.retencoes?.cofins?.valor ?? 0,
     valorCsllRetido: document.retencoes?.csll?.valor ?? 0,
     valorInssRetido: document.retencoes?.inss?.valor ?? 0,
-    valorRetidoTotal: document.retencoes?.totalRetido ?? 0,
-    valorLiquido: document.retencoes?.valorLiquido ?? total,
+    // computeRetencoes só soma as retenções FEDERAIS (não conhece o ISS). O ISS retido pelo tomador
+    // também sai do que se recebe — como no vTotalRet/vLiq da NFS-e.
+    valorRetidoTotal: round2((document.retencoes?.totalRetido ?? 0) + issRetidoValor),
+    valorLiquido: round2((document.retencoes?.valorLiquido ?? total) - issRetidoValor),
     total,
     formaPagamento: document.formaPagamento,
     condicaoPagamento: document.condicaoPagamento,
